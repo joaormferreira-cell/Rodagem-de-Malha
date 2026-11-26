@@ -11,7 +11,11 @@ Scripts Python que pegam a demanda da malha (paths E2E + ADO), calculam distânc
     ├── .env                    # APP_KEY, APP_SECRET (carregado pelo hive_lib.py). Nunca commitar.
     ├── CLAUDE.md
     ├── malha/                  # ferramenta nova (Rodagem 2.0): RODAR.bat / python -m malha rodar
-    └── 99. Old/                # software antigo: os 4 scripts abaixo + libs + MAPA.md
+    ├── consultas/              # SQL do Data Studio: semanal, histórico (historico_*) e forecast 2027
+    ├── RODAR CENARIO 2027.bat  # cenário 2027 sem melhoria na malha (teste_local/cenario_2027_sem_melhorias.py)
+    ├── 1. a 4. *.pdf           # documentação (gerada por teste_local/gerar_documentacao/)
+    └── 99. Old/                # software antigo: os 4 scripts abaixo + libs + MAPA.md; também documentação,
+                                # saídas (até 25/11) e consulta que não usamos mais
 ```
 
 - Software antigo: rodar da raiz do repo: `python "99. Old/<script>.py"`. Os nomes de arquivo citados neste guia ficam em `99. Old/`.

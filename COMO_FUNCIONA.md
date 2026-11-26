@@ -9,13 +9,15 @@ A ferramenta pega **os caminhos que os pacotes fazem** (ex.: FMH → SOC São Pa
 | O quê | Para que serve |
 |---|---|
 | `RODAR.bat` | **O que você usa no dia a dia:** dois cliques e sai o Excel. |
+| `RODAR CENARIO 2027.bat` | O cenário **2027 sem melhoria na malha** (jan–nov/27, By Step antiga BR e SPM). |
+| `1.` a `4.` `Rodagem de Malha 2.0 - ... .pdf` | **A documentação:** 1. Metas de SOC e target 2027 (apresentação) · 2. Como funciona e como rodar · 3. Como a meta é calculada · 4. O Excel de saída aba por aba. Refazer com `teste_local/gerar_documentacao/`. |
 | `dados_reais/` | Os dados que você baixa (Inputs Rodagem, distâncias, demanda, estações, realizado da By Step, real por rota, Initiatives). `pronto/` é montada sozinha a cada rodada. Só no seu PC. |
 | `saida/` | O resultado: `Rodagem de Malha AAAA-MM-DD.xlsx` + arquivos de apoio (são refeitos a cada rodada). |
-| `consultas/` | As 2 consultas do Data Studio da rotina semanal. |
+| `consultas/` | As 2 consultas do Data Studio da rotina semanal, as `historico_*` (meses passados, uma vez só) e as `forecast_2027_*` (cenário 2027). |
 | `malha/` | **A ferramenta nova** (Rodagem 2.0): o cálculo, as checagens e o Excel. |
-| `99. Old/` | **O software antigo** (do Jards), ainda o oficial: os 4 scripts dos passos 1 a 4 (`network_input_to_bwt_generation.py`, `outobund_by_soc_tt_by_routes.py`, `outobund_by_soc_tt_by_routes_manual_express.py`, `bwt_calculator.py`), as peças que eles usam e o `MAPA.md` (mapa técnico). Gravam no Sheets/Hive. Para rodar: `python "99. Old/bwt_calculator.py"` (da pasta do projeto). |
+| `99. Old/` | Também guarda o que não usamos mais: `documentação antiga/` (PDFs de 22/11), `saida antiga/` (Excels até 25/11) e `consultas/` (consulta de caminhos reais, que pedia aprovação para baixar). **O software antigo** (do Jards), ainda o oficial: os 4 scripts dos passos 1 a 4 (`network_input_to_bwt_generation.py`, `outobund_by_soc_tt_by_routes.py`, `outobund_by_soc_tt_by_routes_manual_express.py`, `bwt_calculator.py`), as peças que eles usam e o `MAPA.md` (mapa técnico). Gravam no Sheets/Hive. Para rodar: `python "99. Old/bwt_calculator.py"` (da pasta do projeto). |
 | `apps_script/` | Botão **Rodagem → Atualizar resultado** da planilha de saída (ver `COMO_INSTALAR.md`). |
-| `teste_local/` | `preparar_dados_reais.py` (o RODAR.bat usa), dados de exemplo e o simulador que roda o software antigo sem internet para comparar. |
+| `teste_local/` | `preparar_dados_reais.py` (o RODAR.bat usa), `cenario_2027_sem_melhorias.py` (o RODAR CENARIO 2027.bat usa), `gerar_documentacao/` (os PDFs), dados de exemplo e o simulador que roda o software antigo sem internet para comparar. |
 | `tests/` | Testes automáticos. |
 | `COMO_FUNCIONA.md` (este), `CLAUDE.md` | Guia simples · instruções para o Claude. |
 | `__pycache__/`, `.pytest_cache/` | O Python cria sozinho. Pode ignorar. |
@@ -26,7 +28,7 @@ A ferramenta pega **os caminhos que os pacotes fazem** (ex.: FMH → SOC São Pa
 **O que sai (pasta `saida`):**
 - `Rodagem de Malha AAAA-MM-DD.xlsx`, no padrão das planilhas de BWT do time (cor na aba, letras pretas, A1/A2 com os checks, linha 3 de checks, tabela a partir de B4, tudo o que é conta em fórmula). As abas, em seções separadas por divisórias:
   - **Comece aqui:** Leia-me (resultado do mês, índice com link para cada aba e legenda), Check (uma linha por aba; A1 = 0 é tudo certo), Check - Rodagem (conferências dos inputs e resultados), Premissas (tolerância, recortes e limites usados nas fórmulas).
-  - **META >>:** Resumo BWT (por mês, canal e região), By Step BR e By Step SPM (cada etapa da By Step, SPX D2D + FF D2D: Avg time step, % Share e BWT), By Step por canal, By Step antigo BR/SPM (mesma meta no formato do output antigo).
+  - **META >>:** Resumo BWT (por mês, canal e região), By Step BR e By Step SPM (cada etapa da By Step, SPX D2D + FF D2D: Avg time step, % Share e BWT), By Step por canal, By Step antigo BR/SPM (mesma meta no formato do output antigo), Variação mês a mês (por que cada step mudou: o tempo da estação/rota mudou × o volume mudou) e Variação - responsáveis (cada estação/rota com o efeito em horas no BWT total, a causa e de onde vem o número; a soma das linhas fecha com a variação do BWT).
   - **REAL x META >>** (se houver o realizado): Meta x Initiatives x Real (se houver `dados_reais/initiatives.csv`), Real x Meta - por etapa (mês em andamento e último mês fechado), Real x Meta - top rotas e SOCs, Real x Meta - por regra (a meta erra sempre para o mesmo lado? Só compara), Real x Meta - rotas (`consultas/lh_real_por_rota.sql`), Real x Meta - detalhe.
   - **SIMULADORES >>:** Simulador - Iniciativas (ligar e desligar cada iniciativa) e Simulador - Malha (mudar a fila de um SOC, a viagem de uma rota ou virar a rota expressa).
   - **BASES >>:** Rotas - Meta e as bases raw_meta_by_step e raw_steps_antigos (números que vêm prontos da rodagem).
@@ -120,3 +122,21 @@ As duas consultas pegam sozinhas **o mês atual até ontem**. Não precisa mudar
 3. Dois cliques no `RODAR.bat`. Ele junta o mês atual no histórico (`lh_real_por_rota.csv` e `by_step_realizado.csv`) e gera o Excel.
 
 No Excel: **Real x Meta - por etapa** (mês em andamento × meta, até o último dia com dado), **Real x Meta - top rotas e SOCs** e **Real x Meta - por regra**.
+
+## Meses passados (teste da Rodagem × By Step, uma vez só)
+No Data Studio (Presto), rode e salve cada CSV em `dados_reais/` (se der tempo esgotado, rode em partes trocando a linha PERÍODO):
+1. `consultas/historico_1_by_step_realizado.sql` → `by_step_meses_antigos.csv` (abr–ago; o RODAR.bat junta no histórico).
+2. `consultas/historico_2_lh_real_por_rota.sql` → `lh_real_meses_antigos.csv` (abr–ago; o RODAR.bat junta no histórico).
+3. `consultas/historico_3_tempo_real_por_estacao.sql` → `tempo_real_estacoes.csv` (tempo real de cada SOC/FMH/HUB/XPT por mês desde jan/26: real × meta [T] e curva de ramp-up de SOC novo).
+4. (opcional, pede aprovação para baixar) `consultas/historico_4_caminhos_reais.sql` → `caminhos_reais.csv` (caminho real dos pedidos, abr–ago, amostra de 5%, caminhos pequenos somados em OUTROS: demanda real para o teste).
+
+## Regras de apresentação da By Step
+- **M07 Dropoff to Pickup:** o BWT usa a 1ª linha da [T] 2.0 (LT*Share, tempo diluído em todos os pedidos SPX). Na meta By Step ela fica aberta em **Target LT × Target Share** da própria aba (linhas 2 e 3, `[by_step]` em premissas.toml): tempo e % dos pedidos que passam por dropoff (Big Seller + PUDO), como no real. O BWT não muda; a aba `raw_meta_by_step` mostra o % usado (`pct_dropoff`). Check de input: LT*Share = Target LT × Target Share.
+- **Estação sem meta própria:** usa a média do mês da aba [T]. A aba Check - Rodagem lista todas (AVISO) com os pedidos/dia.
+
+## Cenário: ano que vem sem melhoria na malha
+`python teste_local/cenario_2027_sem_melhorias.py` → `saida/Rodagem 2027 sem melhorias.xlsx` (By Step antiga BR > BR e SPM > SPM, jan–nov/27). Malha = caminhos de nov/26; volume = forecast S&OP por canal × estado × estado (`consultas/forecast_2027_por_estado.sql` e `forecast_2027_diagnostico.sql`); % Full de mar–nov/27 = premissa no topo do script (o forecast de 19/11 só tem Full até fev/27); metas [T], APT, dropoff e fila = mesmo mês de 2026 (mês de 2026 sem meta na aba usa o 1º mês com meta); rotas e expressas = as de nov/26. Lógica em `malha/cenario.py`.
+
+## Regras de SOC (decididas em 26/11/2026; o modo `comparar` com o software antigo desliga as duas)
+- **Transbordo (XD):** o SOC marcado "(XD)" no caminho tem o recebido→embalado do próprio SOC ([T] 4.0), porque no real ~99% dos pacotes são embalados em todo SOC. O software antigo dava 0h. Premissa `[bwt] xd_com_recebido_embalado`. Efeito: cerca de +1,4h no BWT Brasil (set–nov/26). Com isso, nas abas By Step o SOC recebido = SOC saída e virou check.
+- **SOC novo sem meta própria** ([T] 4.0/4.2): média do mês da aba × fator pela idade do SOC (meses desde o 1º mês com volume na base `tempo_real_estacoes`): 1,4× nos 4 primeiros meses, 1,3× nos meses 5–6, 1,2× no 7º e 1,0× depois. SOC que não aparece no real conta como recém-aberto. Calibrado com os 13 SOCs abertos em 2026 (em SP, eles rodaram ~2× os SOCs antigos; fora de SP, ~1,1×). Premissa `[soc_novo] fatores_por_mes`. Sem a base do real, fica só a média (AVISO).

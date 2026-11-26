@@ -8,8 +8,12 @@ Monta a pasta de dados reais no mesmo formato de dados_exemplo, a partir de:
   dados_reais/by_step_realizado.csv        (opcional: histórico do realizado da By Step)
   dados_reais/lh_real_mes_atual.csv        (opcional: resultado de consultas/lh_real_por_rota.sql)
   dados_reais/by_step_mes_atual.csv        (opcional: resultado de consultas/by_step_realizado.sql)
-      → os dois "mes_atual" entram no histórico no lugar do mesmo mês (o histórico é regravado)
+  dados_reais/by_step_meses_antigos.csv    (opcional: resultado de consultas/historico_1_by_step_realizado.sql)
+  dados_reais/lh_real_meses_antigos.csv    (opcional: resultado de consultas/historico_2_lh_real_por_rota.sql)
+      → os "mes_atual" e "meses_antigos" entram no histórico no lugar dos mesmos meses (o histórico é regravado)
   dados_reais/initiatives.csv              (opcional: aba Nov26-27 da planilha Initiatives BWT, baixada como CSV)
+  dados_reais/tempo_real_estacoes*.csv     (opcional: resultado de consultas/historico_3_tempo_real_por_estacao.sql;
+                                            idade dos SOCs para a curva de SOC novo)
 Saída: dados_reais/pronto/  → usar com  python -m malha rodar --dados dados_reais/pronto
 
 Uso: python teste_local/preparar_dados_reais.py
@@ -53,8 +57,11 @@ def juntar_mes_atual(historico, mes_atual, coluna_mes):
 
 
 def main():
-    juntar_mes_atual(ORIGEM / "by_step_realizado.csv", ORIGEM / "by_step_mes_atual.csv", "attempt_month")
-    juntar_mes_atual(ORIGEM / "lh_real_por_rota.csv", ORIGEM / "lh_real_mes_atual.csv", "mes")
+    for prefixo, coluna_mes in [("by_step", "attempt_month"), ("lh_real", "mes")]:
+        historico = ORIGEM / ("by_step_realizado.csv" if prefixo == "by_step" else "lh_real_por_rota.csv")
+        for parte in sorted(ORIGEM.glob(f"{prefixo}_meses_antigos*.csv")):   # um arquivo só ou em partes (_1, _2...)
+            juntar_mes_atual(historico, parte, coluna_mes)
+        juntar_mes_atual(historico, ORIGEM / f"{prefixo}_mes_atual.csv", coluna_mes)
     excel = pd.read_excel(ORIGEM / "Inputs Rodagem.xlsx", sheet_name=None, header=None, dtype=str)
     faltando = []
     for modelo in sorted(MODELO.glob("*/*.csv")):
@@ -89,6 +96,12 @@ def main():
     if (ORIGEM / "initiatives.csv").exists():   # opcional: aba Nov26-27 da Initiatives para as 3 visões por etapa
         (DESTINO / "initiatives").mkdir(exist_ok=True)
         shutil.copyfile(ORIGEM / "initiatives.csv", DESTINO / "initiatives" / "initiatives.csv")
+    partes = sorted(ORIGEM.glob("tempo_real_estacoes*.csv"))
+    if partes:   # opcional: tempo real por estação → idade dos SOCs (um arquivo só ou em partes _1, _2...)
+        (DESTINO / "tempo_real").mkdir(exist_ok=True)
+        juntos = pd.concat([pd.read_csv(p, dtype=str, keep_default_na=False, encoding="utf-8-sig") for p in partes])
+        juntos.drop_duplicates(["estacao", "tipo", "mes"], keep="last").to_csv(
+            DESTINO / "tempo_real" / "estacoes.csv", index=False)
 
     print(f"Pronto: {DESTINO}")
     print(f"  demanda: {len(demanda)} linhas | meses: {sorted(demanda['period_start'].unique())}")

@@ -4,10 +4,10 @@ from datetime import datetime
 from pathlib import Path
 
 from .calculo.ajuste_expressas import aplicar_ajuste, ler_lista
-from .calculo.bwt import calcular_bwt
+from .calculo.bwt import calcular_bwt, primeiro_mes_dos_socs
 import pandas as pd
 
-from .calculo.by_step import meta_by_step
+from .calculo.by_step import dropoff_pelo_target_share, meta_by_step
 from .calculo.meta_x_real import comparar as comparar_meta_real
 from .calculo.rotas_x_real import comparar_rotas
 from .calculo.initiatives import tres_visoes
@@ -15,6 +15,7 @@ from .calculo.ponte import onde_atacar, ponte_etapas
 from .calculo.simulador import ler_simulador
 from .calculo.simulador_malha import expressa_pelo_real, simular_malha
 from .calculo.calibracao import calibracao
+from .calculo.variacao import metas_por_estacao
 from .checagens import checar_inputs, checar_resultados
 from .gravar import exportar_para_botao
 from .relatorio import gerar_excel
@@ -44,7 +45,13 @@ def ler_inputs(pasta_dados):
         "arrived_received": ler_aba(pasta_dados, "arrived_received"),
         "air_lh": ler_aba(pasta_dados, "air_lh"),
         "ajuste_expressas": ler_aba(pasta_dados, "ajuste_expressas"),
+        # opcional: tempo real por estação (consultas/historico_3) → idade dos SOCs para a curva de SOC novo
+        "tempo_real_estacoes": _ler_opcional(Path(pasta_dados) / "tempo_real" / "estacoes.csv"),
     }
+
+
+def _ler_opcional(arquivo):
+    return pd.read_csv(arquivo, encoding="utf-8-sig") if Path(arquivo).exists() else None
 
 
 def calcular(entradas):
@@ -54,10 +61,15 @@ def calcular(entradas):
                                   entradas["tempos_soc"], entradas["arrived_received"], entradas["air_lh"])
     rotas, _ = aplicar_ajuste(rotas_padrao, ler_lista(entradas.get("ajuste_expressas")),
                               entradas["expressas"], preparar_new_tt(entradas["new_tt"]))
+    primeiro_mes = primeiro_mes_dos_socs(entradas.get("tempo_real_estacoes"))   # idade dos SOCs (SOC novo)
     bwt = calcular_bwt(malha, rotas, entradas["metas"], entradas["estacoes_subregiao"],
-                       entradas["spx_info"], entradas["estacoes_estado"])
-    meta = meta_by_step(bwt["bwt_caminhos"], entradas["spx_info"])
-    return {"malha": malha, "rotas_padrao": rotas_padrao, "rotas": rotas, **bwt, "by_step_meta": meta}
+                       entradas["spx_info"], entradas["estacoes_estado"], primeiro_mes)
+    # M07: o LT*Share da [T] 2.0 aberto em Target LT × Target Share (como a By Step conta); BWT igual
+    meta = dropoff_pelo_target_share(meta_by_step(bwt["bwt_caminhos"], entradas["spx_info"]),
+                                     entradas["metas"]["meta_2_0"])
+    return {"malha": malha, "rotas_padrao": rotas_padrao, "rotas": rotas, **bwt, "by_step_meta": meta,
+            "metas_estacoes": metas_por_estacao(entradas["metas"]),
+            "socs_primeiro_mes": pd.DataFrame(sorted(primeiro_mes.items()), columns=["soc", "primeiro_mes"])}
 
 
 def salvar(resultados, pasta_saida):

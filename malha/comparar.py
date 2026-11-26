@@ -14,6 +14,7 @@ from .calculo.bwt import COLUNAS_1O_SOC, COLUNAS_RESUMO, GRUPO_1O_SOC, GRUPO_RES
 from .calculo.bwt import COLUNAS_SAIDA as COLUNAS_BWT
 from .calculo.malha import COLUNAS_SAIDA as COLUNAS_MALHA
 from .calculo.rotas import COLUNAS_SAIDA as COLUNAS_ROTAS
+from .configuracao import paridade_com_o_antigo
 from .pipeline import calcular, ler_inputs
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -73,7 +74,7 @@ def _diferencas(atual, nova, chave, colunas):
 
 def comparar(pasta_dados):
     atual = _processo_atual(pasta_dados)
-    with redirect_stdout(io.StringIO()):
+    with redirect_stdout(io.StringIO()), paridade_com_o_antigo():   # mesmas regras do antigo (zero = zero)
         nova = calcular(ler_inputs(pasta_dados))
     testes = [("Malha (etapa 1)", "malha", ["period_start", "E2E Path"], COLUNAS_MALHA),
               ("Rotas (etapa 2)", "rotas_padrao", ["period_start", "Route"], COLUNAS_ROTAS),

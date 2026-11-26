@@ -5,3 +5,8 @@ __pycache__/
 saida/
 .pytest_cache/
 dados_reais/
+
+# saídas e documentos antigos (não versionar arquivo grande)
+99. Old/saida antiga/
+teste_local/gerar_documentacao/*.html
+99. Old/documentação antiga/

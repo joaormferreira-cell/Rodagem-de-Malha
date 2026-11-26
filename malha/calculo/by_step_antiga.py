@@ -89,11 +89,13 @@ CHECAGENS_ANTIGAS = [
     ("Fleet", "Entrega do LMH + entrega do XPT = 100% dos pedidos",
      ["bwt_hub_delivering_to_1st_attempt", "bwt_xpt_delivering_to_1st_attempt"], None),
 ]
-SEM_CHECAGEM_ANTIGA = ("SOC recebido→embalado (Non-transshipment): sem check de entrada/saída, porque o transbordo "
-                       "(XD) passa sem ser processado. O check usa a linha With Transshipment.")
+SEM_CHECAGEM_ANTIGA = ("SOC recebido→embalado: o check de entrada/saída usa a linha With Transshipment (todos que "
+                       "chegam no SOC). Com a premissa [bwt] xd_com_recebido_embalado (padrão), o transbordo (XD) "
+                       "também é processado e as linhas Non-transshipment e With Transshipment ficam iguais.")
 NOTA_FULL = ("BWT igual ao da linha Non-transshipment (não entra de novo na soma). Avg = esse BWT ÷ % de todos "
-             "que chegam no SOC, inclusive transbordo (0h).")
-NOTA_NAO_TRANSBORDO = "Só quem é processado no SOC (o transbordo XD fica de fora)."
+             "que chegam no SOC, inclusive transbordo (XD).")
+NOTA_NAO_TRANSBORDO = ("Quem é processado no SOC. Com a premissa [bwt] xd_com_recebido_embalado (padrão), inclui o "
+                       "transbordo (XD); sem ela, o XD fica de fora (0h, como no software antigo).")
 
 
 def _num(s):

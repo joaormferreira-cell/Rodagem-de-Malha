@@ -108,7 +108,7 @@ def checar_inputs(e, rel=None):
                      "Corrigir a distância na aba 0.0 Distances Available.")
         km = _num(dist["distance_km"])
         rel.conferir(f, "distâncias", "km zero ou negativo", dist.loc[km <= 0, "route"].unique(), AVISO,
-                     "Trecho com distância 0 vira tempo de viagem 0.")
+                     "Trecho com distância 0: a viagem usa o tempo mínimo (premissa tt_min_h), nunca 0h.")
         rel.conferir(f, "distâncias", "km acima de 6.000", dist.loc[km > 6000, "route"].unique(), AVISO,
                      "Mais que a maior distância rodoviária do Brasil; conferir.")
 
@@ -168,7 +168,8 @@ def checar_inputs(e, rel=None):
             valores = m.get("Target Received to Transporting", pd.Series(dtype=str))
             sem_mes = [x for x in meses if x not in set(m.get("period_start", pd.Series(dtype=str)))]
         else:
-            valores = pd.concat([m[c] for c in colunas_mes if c in meses]) if colunas_mes else pd.Series(dtype=str)
+            linhas = m.iloc[:1] if nome == "meta_2_0" else m   # [T] 2.0: só a 1ª linha (LT*Share) é tempo do BWT
+            valores = pd.concat([linhas[c] for c in colunas_mes if c in meses]) if colunas_mes else pd.Series(dtype=str)
             sem_mes = [x for x in meses if x not in colunas_mes]
         rel.conferir(f, nome, "mês da demanda sem meta", sem_mes, ERRO, "Incluir a coluna do mês na aba de meta.")
         rel.conferir(f, nome, "meta não numérica", _nao_numerico(valores), AVISO, "Usar número com ponto decimal.")
@@ -180,6 +181,15 @@ def checar_inputs(e, rel=None):
             vazios = sum(int((~_preenchido(m[c]) & _preenchido(m.iloc[:, 0])).sum()) for c in colunas_mes if c in meses)
             rel.add(f, nome, "célula vazia (quebra o processo atual)", AVISO if vazios else OK, vazios,
                     acao="Preencher; o processo antigo para com erro nessa aba." if vazios else "")
+    if "tempo_real_estacoes" in e and e["tempo_real_estacoes"] is None:
+        rel.add(f, "tempo_real_estacoes", "sem a base de tempo real por estação (idade dos SOCs)", AVISO,
+                acao="SOC sem meta própria usa só a média da aba, sem a curva de SOC novo. Rodar "
+                     "consultas/historico_3_tempo_real_por_estacao.sql e salvar em dados_reais/tempo_real_estacoes.csv.")
+    m20 = e.get("metas", {}).get("meta_2_0")
+    if m20 is not None and not m20.empty:
+        rel.conferir(f, "meta_2_0", "LT*Share ≠ Target LT × Target Share", _aba_2_0_nao_fecha(m20, meses), AVISO,
+                     "As linhas da aba [T] 2.0 mudaram de lugar ou a conta da aba não fecha. A meta By Step do M07 "
+                     "usa as linhas [by_step] linha_target_lt / linha_target_share de premissas.toml.")
     return rel
 
 
@@ -228,9 +238,18 @@ def checar_resultados(r, e, rel=None):
         rel.conferir(f, "by_step", "soma das etapas ≠ BWT total", list(tot_bs.index[dif]), ERRO,
                      "Algum tempo da meta não foi encaixado em KPI.")
     rel.conferir(f, "metas", "meta zero em estação usada pela demanda", _metas_zero(e.get("metas", {}), bwt), AVISO,
-                 "A meta 0 entra como zero de verdade (só a célula vazia usa a média): os pedidos que passam ali "
-                 "ficam sem esse tempo. Confirmar com o dono da aba se é de propósito; se faltar preencher, "
-                 "corrigir na planilha de metas e rodar de novo.")
+                 "Não existe tempo zero: a rodagem tratou o 0 como vazio e usou a média do mês da aba. Pedir ao "
+                 "dono da aba para preencher a meta certa (ou deixar vazio).")
+    if r.get("metas_estacoes") is not None:
+        from .calculo.variacao import estacoes_sem_meta
+        sem = estacoes_sem_meta(bwt, r["metas_estacoes"])
+        textos = [f"{l.estacao} · {l.aba} · {_rotulo(l.mes)} · " + f"{l.pedidos_dia:,.0f} pedidos/dia".replace(",", ".")
+                  for l in sem.itertuples()]
+        rel.conferir(f, "metas", "estação sem meta própria (usa a média do mês da aba)", textos, AVISO,
+                     "A Rodagem usa a média da aba para essas estações; SOC usa a média × curva de SOC novo "
+                     "([soc_novo] em premissas.toml: 1,4× nos 4 primeiros meses). Pedir a meta ao dono da aba. "
+                     "Lista completa: aba Variação - responsáveis, coluna "
+                     "'De onde vem o número' (filtro 'sem meta própria').")
     return rel
 
 
@@ -272,3 +291,20 @@ def _metas_zero(metas, bwt):
                     achados.append((pedidos[(mes, code)], f"{code} · {aba} · {_rotulo(mes)} · "
                                     + f"{pedidos[(mes, code)]:,.0f} pedidos/dia".replace(",", ".")))
     return [texto for _, texto in sorted(achados, reverse=True)]
+
+
+def _aba_2_0_nao_fecha(meta_2_0, meses, tol_h=0.02):
+    """Meses em que a 1ª linha (LT*Share) da [T] 2.0 difere de Target LT × Target Share em mais de tol_h horas."""
+    from .calculo.by_step import _horas, _pct, linha_da_aba_2_0
+    achados = []
+    for mes in meses:
+        if mes not in meta_2_0.columns:
+            continue
+        lt, de_lt = linha_da_aba_2_0(meta_2_0, "linha_target_lt", mes, _horas)
+        share, de_share = linha_da_aba_2_0(meta_2_0, "linha_target_share", mes, _pct)
+        total = _horas(meta_2_0[mes].iloc[0])
+        if de_lt != mes or de_share != mes or pd.isna(total):
+            continue   # mês sem a abertura: a meta By Step usa o último mês com valor (fonte na raw_meta_by_step)
+        if abs(lt * share - total) > tol_h:
+            achados.append(f"{_rotulo(mes)}: {total:.2f}h × {lt:.2f}h × {share:.0%}".replace(".", ","))
+    return achados

@@ -121,6 +121,8 @@ def escrever_capa(livro, f, mestre, presentes, resumo, linhas_extra):
                   "B1 = o que a aba mostra · B2 = de onde vêm os números · linha 3 = checks · tabela a partir de B4/B5.",
                   "Todos os tempos em horas. Média = soma(horas × pedidos/dia) ÷ soma(pedidos/dia).",
                   "Estação sem meta usa a média do mês da aba [T] correspondente; etapa que o caminho não tem vale 0.",
+                  "Não existe tempo zero: 0 digitado em meta, TT, fila ou carregamento vale como vazio (média do mês ou "
+                  "próxima prioridade).",
                   "Para mudar uma premissa (tolerância, recorte, limites), mude na aba Premissas: as fórmulas acompanham.",
                   "Arquivo ao lado: 'BWT por caminho - todos os meses.csv' (uma linha por caminho, separador ';')."]:
         lin += 1

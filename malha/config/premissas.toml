@@ -1,6 +1,10 @@
 # Premissas de negócio da rodagem de malha.
 # Mudar um valor aqui muda o cálculo — sempre rode `python -m malha comparar` depois.
 
+[entradas]
+zero_e_vazio = true               # não existe tempo zero: 0 digitado em meta, TT, fila ou carregamento vale como vazio
+                                  # (usa a média do mês / a próxima prioridade). O software antigo usa o 0.
+
 [distancia]
 multiplicador_haversine = 1.4      # distância em linha reta × 1,4 quando não há distância cadastrada
 raio_terra_km = 6371.0
@@ -42,6 +46,18 @@ tipos_com_outbound = ["SOC-SOC"]
 [rotas.tt_final_fixo]              # TT final fixo por rota (marcado [TEMP] no processo atual)
 "SOC-SP6>HUB-LAM-02" = 47
 
+[by_step]                          # M07 Dropoff → Pickup: aba [T] 2.0 (1ª linha = LT*Share, a que entra no BWT)
+linha_target_lt = 2                # linha da aba [T] 2.0 com o Target LT (tempo de quem passa por dropoff)
+linha_target_share = 3             # linha com o Target Share (% dos pedidos SPX que passam por dropoff)
+pct_dropoff_padrao = 0.45          # só se a aba não tiver Target Share em nenhum mês até o da meta
+
 [bwt]
 fmh_fora_da_media = "FMH-PHP"       # não entra na média das metas de FMH
 regioes_spm = ["SAO"]                # SubRegion da aba Base que conta como SP Metropolitana
+xd_com_recebido_embalado = true     # SOC de transbordo "(XD)" no caminho tem o recebido→embalado do próprio SOC
+                                     # ([T] 4.0): no real ~99% dos pacotes são embalados em todo SOC. Antigo: 0h.
+
+[soc_novo]                           # SOC sem meta própria na [T] 4.0/4.2: média da aba × fator pela idade do SOC
+fatores_por_mes = [1.4, 1.4, 1.4, 1.4, 1.3, 1.3, 1.2]   # 1º, 2º, ... mês desde o 1º mês com volume real; depois 1,0
+# Calibrado com os 13 SOCs abertos em 2026 (tempo real ÷ SOCs antigos no mesmo mês; consultas/historico_3).
+# SOC que não aparece no real = recém-aberto (1º fator). Sem a base do real, fica só a média.

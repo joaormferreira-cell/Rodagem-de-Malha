@@ -4,9 +4,11 @@ Especificação das abas de tabela do Excel de saída (excel_padrao.Tabela): qua
 Regra: o que dá para calcular no Excel a partir de outras células vira fórmula; a célula só fica com número quando a
 fórmula não reproduz a rodagem (exceção da regra), e a descrição da aba avisa.
 """
+import numpy as np
 import pandas as pd
 
 from .calculo.by_step import CANAIS, ETAPAS_BY_STEP, observacao, ordem_by_step
+from .calculo.by_step_antiga import ETAPAS_ANTIGAS
 from .excel_padrao import ABA, COR, VALOR_PREMISSA, Coluna, Tabela
 
 TOTAL_PONTE = "BWT total"
@@ -344,3 +346,135 @@ def tabela_checagens(chk):
     ], "Conferências dos inputs e dos resultados feitas pela rodagem. ERRO para a rodagem; AVISO é ponto de atenção.",
        "Source: Rodagem de Malha 2.0 (malha/checagens.py)", COR["aba_checagens"], congelar=3,
        o_que_confere="Nenhuma checagem com ERRO")
+
+
+# ---------------- Variação mês a mês ----------------
+def tabela_variacao(v, raw_antiga):
+    """v: variacao_mes_a_mes (calculo/variacao.py); médias e variação em fórmula sobre a base dos steps antigos."""
+    d = v.copy()
+    d["acima"] = ((d["share1"] >= VALOR_PREMISSA["var_min_share"])
+                  & ((d["var_h"].abs() > VALOR_PREMISSA["var_max_h"]) | (d["var_pct"].abs() > VALOR_PREMISSA["var_max_pct"])))
+    d["fecha"] = (d["tempo"] + d["volume"] - d["var_h"]).abs() <= 1e-6 * np.maximum(1, d["var_h"].abs())
+    ordem = {col: i for i, (col, *_) in enumerate(ETAPAS_ANTIGAS)}
+    d = d.assign(_o=d["step"].map(ordem)).sort_values(["recorte", "acima", "_o", "mes1"], ascending=[True, False, True, True])
+    d = d.drop(columns="_o").reset_index(drop=True)
+    r = raw_antiga
+    crit = lambda mes: (f"{r.rng('mes', True)},{{{mes}}},{r.rng('recorte', True)},{{recorte}},"
+                        f"{r.rng('step', True)},{{step}}")
+    media = lambda mes: (f'=IFERROR(SUMIFS({r.rng("horas", True)},{crit(mes)})/'
+                         f'SUMIFS({r.rng("pedidos", True)},{crit(mes)}),"")')
+    total = (f"SUMIFS({r.rng('pedidos', True)},{r.rng('mes', True)},{{mes1}},{r.rng('recorte', True)},{{recorte}},"
+             f"{r.rng('step', True)},{{P:total_antiga}})")
+    return Tabela(ABA["variacao"], d, [
+        txt("Recorte", "recorte", 11), txt("Step", "step", 40), txt("Status", "status", 44),
+        Coluna("Mês anterior", "mes0", "input", data=True, fmt="mmm/yy", check=None, largura=10),
+        Coluna("Mês", "mes1", "input", data=True, fmt="mmm/yy", check=None, largura=10),
+        fx("Média mês anterior (h)", "media0", media("mes0"), largura=13),
+        fx("Média no mês (h)", "media1", media("mes1"), largura=13),
+        fx("% pedidos no step", "share1", f'=IFERROR(SUMIFS({r.rng("pedidos", True)},{crit("mes1")})/{total},"")',
+           fmt="0.0%", largura=11),
+        fx("Variação (h)", "var_h", _dif("media1", "media0"), largura=11),
+        fx("Variação (%)", "var_pct", '=IF(OR({var_h}="",N({media0})=0),"",{var_h}/{media0})', fmt="0.0%", largura=11),
+        num("Parte: o tempo da estação/rota mudou (h)", "tempo", largura=16, check="=SUMPRODUCT(--ISERROR({R}))=0",
+            check_valor=True, separador=True),
+        num("Parte: o volume mudou entre estações/rotas (h)", "volume", largura=16,
+            check="=SUMPRODUCT(--ISERROR({R}))=0", check_valor=True),
+        Coluna("Fecha? (tempo + volume = variação)", "fecha", "check",
+               formula="=ABS({tempo}+{volume}-{var_h})<={P:tolerancia}*MAX(1,ABS({var_h}))", largura=12,
+               check="=COUNTIF({R},FALSE)=0", check_valor=bool(d["fecha"].all())),
+        fx("Pede explicação? (acima do limite)", "acima",
+           "=AND(N({share1})>={P:var_min_share},OR(ABS(N({var_h}))>{P:var_max_h},ABS(N({var_pct}))>{P:var_max_pct}))",
+           fmt=None, largura=12),
+        txt("Explicação (quem mais mexeu)", "explicacao", 120),
+    ], "Por que cada step (formato do output antigo) mudou de um mês para o outro: a variação se separa em 'o tempo da "
+       "estação/rota mudou' (meta [T] ou TT) e 'o volume mudou entre estações/rotas'. Os steps que pedem explicação "
+       "(acima dos limites da aba Premissas) vêm primeiro.",
+       f"Source: médias = SUMIFS na aba {ABA['raw_antiga']} (iguais às abas By Step antigo); partes e explicação = "
+       "Rodagem de Malha 2.0, por estação/rota (BWT por caminho).", congelar=3,
+       o_que_confere="Tempo + volume = variação em todas as linhas; nenhuma fórmula com erro")
+
+
+# ---------------- Variação - responsáveis ----------------
+TOTAL_RESP = "BWT total do recorte"
+TOP_RESP = 5   # quantos responsáveis aparecem no resumo da linha de total
+
+
+def _h(x):
+    return f"{x:+.2f}h".replace(".", ",")
+
+
+def tabela_responsaveis(resp, raw_antiga):
+    """
+    resp: responsaveis (calculo/variacao.py). Para cada recorte e par de meses: uma linha 'BWT total do recorte'
+    (BWT dos dois meses em fórmula na base dos steps antigos) e, embaixo, cada estação/rota de cada step com o efeito
+    em horas no BWT. A soma das linhas embaixo fecha com a variação do BWT (coluna Fecha?).
+    """
+    r = raw_antiga
+    tot = r.df[r.df["step"] == VALOR_PREMISSA["total_antiga"]]
+    bwt = {(a, m): h / p for a, m, h, p in zip(tot["recorte"], tot["mes"].astype(str).str[:10], tot["horas"],
+                                               tot["pedidos"]) if p}
+    linhas, totais = [], []
+    for (rec, m0, m1), g in resp.groupby(["recorte", "mes0", "mes1"], sort=False):
+        i = len(linhas)
+        totais.append(i)
+        b0, b1 = bwt.get((rec, m0)), bwt.get((rec, m1))
+        var = None if b0 is None or b1 is None else b1 - b0
+        maiores = g[g["tipo"] != "outros"].head(TOP_RESP)
+        linhas.append({"recorte": rec, "mes0": m0, "mes1": m1, "leg": "", "step": TOTAL_RESP, "status": "",
+                       "onde": "", "tipo": "total", "h0": b0, "h1": b1, "q0": None, "q1": None,
+                       "ef_t": g["ef_t"].sum(), "ef_v": g["ef_v"].sum(), "ef": var,
+                       "pct": g["ef"].sum() / var if var else None,
+                       "fecha": var is not None and abs(g["ef"].sum() - var) <= 1e-6 * max(1.0, abs(var)),
+                       "causa": f"o tempo mudou {_h(g['ef_t'].sum())} · o volume mudou {_h(g['ef_v'].sum())}",
+                       "origem": "Maiores: " + "; ".join(f"{o} ({st}) {_h(e)}" for o, st, e in
+                                                         zip(maiores["onde"], maiores["status"], maiores["ef"])),
+                       "_ini": i + 1, "_fim": i + len(g), "_tot": i})
+        for linha in g.to_dict("records"):
+            linhas.append({**linha, "pct": linha["ef"] / var if var else None, "fecha": None, "_tot": i})
+    d = pd.DataFrame(linhas)
+    e_total = lambda x: x["tipo"] == "total"
+    soma = lambda campo: lambda x: f"=SUM({{RL:{campo}:{int(x['_ini'])}:{int(x['_fim'])}}})"
+    sem_h = lambda x: x["h0"] is None or x["h1"] is None
+    crit = lambda mes: (f"{r.rng('mes', True)},{{{mes}}},{r.rng('recorte', True)},{{recorte}},"
+                        f"{r.rng('step', True)},{{P:total_antiga}}")
+    bwt_fx = lambda mes: lambda x: (f'=IFERROR(SUMIFS({r.rng("horas", True)},{crit(mes)})/'
+                                    f'SUMIFS({r.rng("pedidos", True)},{crit(mes)}),"")') if e_total(x) else None
+    ef_t = lambda x: soma("ef_t")(x) if e_total(x) else (
+        None if x["tipo"] == "outros" else '=IF(OR({h0}="",{h1}=""),0,({h1}-{h0})*{q1})')
+    ef_v = lambda x: soma("ef_v")(x) if e_total(x) else (
+        None if x["tipo"] == "outros" else '=IF({h0}="",{h1}*{q1},IF({h1}="",-{h0}*{q0},{h0}*({q1}-{q0})))')
+    py_t = lambda x: x["ef_t"] if e_total(x) else (0.0 if sem_h(x) else (x["h1"] - x["h0"]) * x["q1"])
+    py_v = lambda x: x["ef_v"] if e_total(x) else (
+        x["h1"] * x["q1"] if x["h0"] is None else -x["h0"] * x["q0"] if x["h1"] is None else x["h0"] * (x["q1"] - x["q0"]))
+    return Tabela(ABA["responsaveis"], d, [
+        txt("Recorte", "recorte", 11),
+        Coluna("Mês anterior", "mes0", "input", data=True, fmt="mmm/yy", check=None, largura=10),
+        Coluna("Mês", "mes1", "input", data=True, fmt="mmm/yy", check=None, largura=10),
+        txt("Leg", "leg", 15), txt("Step", "step", 34), txt("Status", "status", 36),
+        txt("Estação / rota", "onde", 24), txt("Tipo", "tipo", 8),
+        num("Tempo antes (h)", "h0", formula=bwt_fx("mes0"), largura=11),
+        num("Tempo no mês (h)", "h1", formula=bwt_fx("mes1"), largura=11),
+        num("% pedidos antes", "q0", fmt="0.0%", largura=10),
+        num("% pedidos no mês", "q1", fmt="0.0%", largura=10),
+        fx("Efeito: o tempo mudou (h no BWT)", "ef_t", ef_t, py=py_t, separador=True, largura=13),
+        fx("Efeito: o volume mudou (h no BWT)", "ef_v", ef_v, py=py_v, largura=13),
+        fx("Efeito no BWT (h)", "ef", lambda x: "={h1}-{h0}" if e_total(x) else "={ef_t}+{ef_v}",
+           py=lambda x: (None if sem_h(x) else x["h1"] - x["h0"]) if e_total(x) else x["ef_t"] + x["ef_v"],
+           largura=11),
+        fx("% da variação do BWT", "pct", lambda x: soma("pct")(x) if e_total(x) else
+           f'=IFERROR({{ef}}/{{RL:ef:{int(x["_tot"])}:{int(x["_tot"])}}},"")', fmt="0.0%", largura=10),
+        Coluna("Fecha? (soma das linhas = variação do BWT)", "fecha", "check", largura=12,
+               formula=lambda x: (f"=ABS(SUM({{RL:ef:{int(x['_ini'])}:{int(x['_fim'])}}})-{{ef}})"
+                                  "<={P:tolerancia}*MAX(1,ABS({ef}))") if e_total(x) else None),
+        txt("Causa (o que mais mexeu)", "causa", 30),
+        txt("De onde vem o número (antes  →  no mês)", "origem", 110),
+    ], "Quem fez o BWT subir ou cair de um mês para o outro. Cada linha é uma estação ou rota de um step, com o efeito "
+       "em horas no BWT total do recorte: efeito do tempo = (tempo no mês − tempo antes) × % pedidos no mês (a meta [T] "
+       "da estação ou o tempo da rota mudou); efeito do volume = tempo antes × (% pedidos no mês − % antes) (mais ou "
+       "menos pedidos passando ali). A linha 'BWT total do recorte' abre cada mês e as linhas embaixo somam a variação "
+       "dela (Fecha?). Do maior efeito para o menor; efeitos abaixo de 0,001h ficam em 'outros'.",
+       f"Source: BWT total = SUMIFS na aba {ABA['raw_antiga']}; tempos e % pedidos = Rodagem de Malha 2.0 (BWT por "
+       "caminho); 'De onde vem o número' = abas [T] de meta (meta própria ou média da aba) e rotas da meta (fonte da "
+       "viagem, km, fila). Linhas 'outros' ficam com número (soma de várias).", congelar=3,
+       o_que_confere="Soma das estações/rotas = variação do BWT em todos os meses; nenhuma fórmula com erro",
+       linhas_total=totais)

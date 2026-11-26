@@ -25,7 +25,8 @@ from xlsxwriter.utility import xl_col_to_name, xl_rowcol_to_cell
 ABA = {
     "leia_me": "Leia-me", "check": "Check", "checagens": "Check - Rodagem", "premissas": "Premissas",
     "resumo": "Resumo BWT", "bs_br": "By Step BR", "bs_spm": "By Step SPM", "bs_canal": "By Step por canal",
-    "bs_antigo_br": "By Step antigo BR", "bs_antigo_spm": "By Step antigo SPM",
+    "bs_antigo_br": "By Step antigo BR", "bs_antigo_spm": "By Step antigo SPM", "variacao": "Variação mês a mês",
+    "responsaveis": "Variação - responsáveis",
     "tres_visoes": "Meta x Initiatives x Real", "ponte": "Real x Meta - por etapa",
     "onde_atacar": "Real x Meta - top rotas e SOCs", "regra": "Real x Meta - por regra",
     "rotas_x_real": "Real x Meta - rotas", "meta_x_real": "Real x Meta - detalhe",
@@ -36,7 +37,7 @@ ABA = {
 SECOES = [
     (None, "Comece aqui", ["leia_me", "check", "checagens", "premissas"]),
     ("META >>", "A meta de BWT da Rodagem: total e por etapa",
-     ["resumo", "bs_br", "bs_spm", "bs_canal", "bs_antigo_br", "bs_antigo_spm"]),
+     ["resumo", "bs_br", "bs_spm", "bs_canal", "bs_antigo_br", "bs_antigo_spm", "variacao", "responsaveis"]),
     ("REAL x META >>", "Onde o realizado está longe da meta, e por quê",
      ["tres_visoes", "ponte", "onde_atacar", "regra", "rotas_x_real", "meta_x_real"]),
     ("SIMULADORES >>", "E se...? Mude uma premissa e veja a meta recalcular", ["sim_ini", "sim_malha"]),
@@ -53,6 +54,8 @@ PERGUNTA = {
     "bs_canal": "Qual a meta de cada etapa por canal (SPX D2D e Fulfillment)?",
     "bs_antigo_br": "A mesma meta no formato do output antigo (steps bwt_*, BR > BR)",
     "bs_antigo_spm": "A mesma meta no formato do output antigo (steps bwt_*, SPM > SPM)",
+    "variacao": "Por que cada step mudou de um mês para o outro (o tempo da estação mudou ou o volume mudou)?",
+    "responsaveis": "Quais estações e rotas fizeram o BWT subir ou cair, quanto cada uma e de onde vem o número?",
     "tres_visoes": "Meta da Rodagem x meta da Initiatives x realizado, etapa por etapa",
     "ponte": "Quanto cada etapa precisa cair do real até a meta, e por quê?",
     "onde_atacar": "Quais rotas e SOCs mais puxam o BWT para cima?",
@@ -98,6 +101,12 @@ PREMISSAS = [  # (chave, premissa, valor, formato, onde é usada)
     ("ligada", "Valor que liga (simuladores)", 1, "0",
      "'Ligada?' do Simulador de iniciativas e 'Virar expressa?' do Simulador de malha"),
     ("desligada", "Valor que desliga (simuladores)", 0, "0", "'Ligada?' do Simulador de iniciativas"),
+    ("var_max_h", "Variação mês a mês que pede explicação (h)", 1.0, "0.00",
+     "Aba Variação mês a mês: step que mudou mais que isso (em horas) fica marcado"),
+    ("var_max_pct", "Variação mês a mês que pede explicação (%)", 0.15, "0%",
+     "Aba Variação mês a mês: step que mudou mais que isso (em %) fica marcado"),
+    ("var_min_share", "% mínimo de pedidos no step para marcar", 0.01, "0.0%",
+     "Aba Variação mês a mês: step com menos pedidos que isso não é marcado (evita ruído)"),
 ]
 VALOR_PREMISSA = {chave: valor for chave, _, valor, _, _ in PREMISSAS}
 

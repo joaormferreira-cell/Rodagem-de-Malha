@@ -2,7 +2,8 @@
 Excel único da rodagem, para quem vai usar o resultado (não precisa abrir código).
 Arquitetura (excel_padrao.SECOES), na ordem "resposta primeiro", com uma aba divisória antes de cada seção:
   Comece aqui: Leia-me (capa com resultado, índice e legenda) · Check · Check - Rodagem · Premissas
-  META >>: Resumo BWT · By Step BR · By Step SPM · By Step por canal · By Step antigo BR · By Step antigo SPM
+  META >>: Resumo BWT · By Step BR · By Step SPM · By Step por canal · By Step antigo BR · By Step antigo SPM ·
+           Variação mês a mês · Variação - responsáveis
   REAL x META >>: Meta x Initiatives x Real · Real x Meta - por etapa / top rotas e SOCs / por regra / rotas / detalhe
   SIMULADORES >>: Simulador - Iniciativas · Simulador - Malha
   BASES >>: Rotas - Meta · raw_meta_by_step · raw_steps_antigos          (+ CSV por caminho ao lado)
@@ -17,11 +18,13 @@ from .excel_by_step import AbaByStep, escrever_aba, preparar_abas
 from .excel_capa import escrever_capa, escrever_divisoria
 from .excel_padrao import ABA, ABA_PREMISSAS, SECOES, Formatos, escrever_check, escrever_premissas
 from .excel_simuladores import SimuladorIniciativas, SimuladorMalha
+from .calculo.variacao import responsaveis, variacao_mes_a_mes
 from .excel_tabelas import (tabela_checagens, tabela_meta_by_step, tabela_meta_x_realizado, tabela_onde_atacar,
                             tabela_ponte, tabela_regra_x_real, tabela_resumo, tabela_rotas, tabela_rotas_x_real,
-                            tabela_tres_visoes)
+                            tabela_responsaveis, tabela_tres_visoes, tabela_variacao)
 
 FIXAS = {"leia_me", "check", "premissas"}   # abas que não vêm de tabela (sempre existem)
+SEM_METAS_ESTACAO = pd.DataFrame(columns=["chave", "mes", "code", "valor"])
 
 
 def _media_ponderada(df, grupo):
@@ -64,6 +67,16 @@ def gerar_excel(resultados, arquivo):
             "bs_canal": tabela_meta_by_step(resultados["by_step_meta"], raw_meta),
             "rotas": tabela_rotas(resultados["rotas"]), "checagens": tabela_checagens(checagens),
             "raw_meta": raw_meta, "raw_antiga": raw_antiga, **{chave_de[a.nome]: a for a in by_step}}
+    variacao = variacao_mes_a_mes(caminhos)
+    if len(variacao):
+        abas["variacao"] = tabela_variacao(variacao, raw_antiga)
+    metas_estacoes = resultados.get("metas_estacoes")
+    socs = resultados.get("socs_primeiro_mes")
+    primeiro_mes = {} if socs is None else dict(zip(socs["soc"], socs["primeiro_mes"]))
+    resp = responsaveis(caminhos, resultados["rotas"],
+                        SEM_METAS_ESTACAO if metas_estacoes is None else metas_estacoes, primeiro_mes)
+    if len(resp):
+        abas["responsaveis"] = tabela_responsaveis(resp, raw_antiga)
     for chave, origem, montar in [("tres_visoes", "tres_visoes", tabela_tres_visoes), ("ponte", "ponte_bwt", tabela_ponte),
                                   ("onde_atacar", "onde_atacar", tabela_onde_atacar),
                                   ("regra", "calibracao", tabela_regra_x_real),

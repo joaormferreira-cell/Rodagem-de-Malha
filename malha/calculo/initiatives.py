@@ -21,8 +21,8 @@ ROTA = "BR - BR"
 D2D, FBS = "SPX D2D", "SPX Fulfillment"
 DIFERENCA_DEFINICAO = 1.0   # horas: real da Initiatives × real da By Step acima disso = etapa cortada diferente
 
-_NOTA_M07 = ("A meta da Rodagem ([T] 2.0) já vem diluída em todos os pedidos (≈ % dropoff × tempo). "
-             "A Initiatives e o realizado mostram o tempo só de quem passa pela etapa.")
+_NOTA_M07 = ("Meta da Rodagem aberta em Target LT × Target Share da aba [T] 2.0 (só os pedidos de dropoff), como "
+             "a Initiatives e o realizado. O peso no BWT é o mesmo do LT*Share.")
 _NOTA_LMH = ("A Initiatives corta em 'LH transported'; a By Step, em 'arrived'. "
              "Somando LH SOC-LMH + chegada no LMH, as duas ficam parecidas.")
 

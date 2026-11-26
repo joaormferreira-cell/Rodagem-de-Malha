@@ -8,10 +8,12 @@ Cada etapa vem de uma de três fontes:
   - VALOR ÚNICO: uma meta só para todos (etapas 1.0 e 2.0 do seller/FM).
 Etapa que não existe no caminho (ex.: não tem SOC2) vale 0.
 """
+import re
+
 import numpy as np
 import pandas as pd
 
-from ..configuracao import premissas
+from ..configuracao import premissas, xd_com_recebido_embalado, zero_e_vazio
 from .estados import estado_e_regional, tabela_estados
 from .tempo_viagem import tt_normal
 
@@ -110,6 +112,9 @@ def como_planilha(df):
     return df.apply(_coluna_como_planilha)
 
 
+_MES = re.compile(r"^\d{4}-\d{2}-01$")
+
+
 def _num(s):
     return pd.to_numeric(s, errors="coerce")
 
@@ -146,10 +151,22 @@ def _com_codigo(meta):
 
 
 # ---------------- Etapas ----------------
+def _valor_unico(meta, mes):
+    """Aba de valor único (1ª linha). Sem valor no mês (vazio ou zero): o último mês anterior com valor."""
+    if not zero_e_vazio():
+        return float(meta[mes].loc[0])
+    meses = sorted(c for c in meta.columns if _MES.match(str(c)) and str(c) <= mes)
+    for m in reversed(meses):
+        v = _num(pd.Series([meta[m].iloc[0]])).iloc[0]
+        if pd.notna(v):
+            return float(v)
+    raise ValueError(f"Aba de meta sem nenhum valor até {mes}: {list(meta.columns)[:5]}")
+
+
 def _seller_e_first_mile(c, metas, mes, p):
     fbs = c["FMH"].str[:3] == "FBS"
     for col, meta in [("bwt_apt_paid_to_dropoff", metas["meta_1_0"]), ("bwt_dropoff_to_pickup", metas["meta_2_0"])]:
-        c[col] = np.where(fbs, 0, float(meta[mes].loc[0]))   # valor único: 1ª linha da aba
+        c[col] = np.where(fbs, 0, _valor_unico(meta, mes))   # valor único: 1ª linha da aba
 
     m = metas["meta_2_1"]
     media = _meta_do_mes(m[m["code"].str[:len(p["fmh_fora_da_media"])] != p["fmh_fora_da_media"]], mes).mean()
@@ -184,11 +201,56 @@ def _primeira_viagem(c, tt):
     c["bwt_lh_fbs_to_lmh_arrived"] = np.where(tem_soc | ~fbs | sem_fmh | (c["LMH"] == ""), 0.0, para_hub)
 
 
-def _soc(c, est, prox, metas, mes, fmh_rcvd, fmh_pckd):
+ANTIGO = "antigo"   # SOC que já operava no 1º mês da base do real (idade desconhecida, conta como maduro)
+
+
+def primeiro_mes_dos_socs(tempo_real):
+    """
+    Código do SOC → 1º mês com volume real ("AAAA-MM"), da consulta historico_3 (tempo real por estação).
+    SOC que já aparece no 1º mês da base = ANTIGO. Sem a base: {} (sem curva de SOC novo).
+    """
+    if tempo_real is None or tempo_real.empty:
+        return {}
+    t = tempo_real[tempo_real["estacao"].astype(str).str.startswith("SOC-") & (_num(tempo_real["pacotes"]) > 0)]
+    if t.empty:
+        return {}
+    mes = pd.to_datetime(t["mes"]).dt.strftime("%Y-%m")
+    codigo = t["estacao"].astype(str).str.replace(r"\[.*?\]$", "", regex=True).str.strip()
+    primeiro = mes.groupby(codigo.to_numpy()).min()
+    inicio = mes.min()
+    return {c: (ANTIGO if m == inicio else m) for c, m in primeiro.items()}
+
+
+def fator_soc_novo(codigo, mes, primeiro_mes):
+    """
+    Fator da curva de SOC novo ([soc_novo] fatores_por_mes) para SOC sem meta própria: pela idade do SOC no mês
+    (meses desde o 1º mês com volume real). SOC fora da base do real = recém-aberto. 1,0 para SOC antigo, para o
+    que não é SOC e sem a base do real.
+    """
+    fatores = premissas().get("soc_novo", {}).get("fatores_por_mes", [])
+    codigo = re.sub(r"-X$", "", str(codigo).replace("(XD)", "").strip())
+    if not primeiro_mes or not fatores or codigo.partition("-")[0] != "SOC":
+        return 1.0
+    inicio = primeiro_mes.get(codigo)
+    if inicio == ANTIGO:
+        return 1.0
+    k = 0 if inicio is None else max(0, (pd.Period(str(mes)[:7], "M") - pd.Period(inicio, "M")).n)
+    return float(fatores[k]) if k < len(fatores) else 1.0
+
+
+def _fator_soc_novo(codigos, mes, primeiro_mes):
+    if not primeiro_mes:
+        return pd.Series(1.0, index=codigos.index)
+    return codigos.map({c: fator_soc_novo(c, mes, primeiro_mes) for c in codigos.unique()}).astype(float)
+
+
+def _soc(c, est, prox, metas, mes, fmh_rcvd, fmh_pckd, primeiro_mes=None):
     """
     SOC recebido→embalado e embalado→saindo.
-    Estação aeroporto usa a meta de aeroporto ÷ 2. Cross-dock (XD) não tem recebido→embalado
-    (a coluna _full tem o valor mesmo assim).
+    Estação aeroporto usa a meta de aeroporto ÷ 2. SOC sem meta própria: média do mês da aba × curva de SOC novo
+    (premissa [soc_novo], só com a base de idade dos SOCs). Transbordo (XD): com a premissa [bwt]
+    xd_com_recebido_embalado, tem o recebido→embalado do próprio SOC, como no real; sem ela, 0h (software antigo).
+    A coluna _full tem sempre o valor com o XD.
     """
     aero = metas["meta_8"]
     aero_mes = _meta_do_mes(aero, mes) / 2
@@ -196,26 +258,30 @@ def _soc(c, est, prox, metas, mes, fmh_rcvd, fmh_pckd):
     media_aero = aero_mes.mean()
     preenchida = ~_vazio(c[est])
     tipo = _tipo(c[est])
+    sem = _sem_xd(c[est])
+    fator = _fator_soc_novo(sem, mes, primeiro_mes)   # 1,0 fora de SOC novo
 
     # recebido → embalado
     m = metas["meta_4_0"]
     por_codigo = pd.concat([_por_codigo(m, mes), _por_codigo(fmh_rcvd, "Target Received to Transporting")])
-    media = _meta_do_mes(m, mes).mean()
-    aero_valor = c[est].map(aero_por_codigo).fillna(media_aero)   # mesma meta antes/depois do voo
-    valor = c[est].map(por_codigo)
-    xd = c[est].str.contains("(XD)", regex=False)
-    c[f"bwt_{est.lower()}_received_to_packed"] = np.where(
-        ~xd & preenchida, np.where(tipo == AEROPORTO, aero_valor, valor.fillna(media)), 0)
-    sem = _sem_xd(c[est])
+    media = _meta_do_mes(m, mes).mean() * fator
     aero_full = sem.map(aero_por_codigo).fillna(media_aero)
     valor_full = sem.map(por_codigo)
-    c[f"bwt_{est.lower()}_received_to_packed_full"] = np.where(
-        preenchida, np.where(_tipo(sem) == AEROPORTO, aero_full, valor_full.fillna(media)), 0)
+    full = np.where(preenchida, np.where(_tipo(sem) == AEROPORTO, aero_full, valor_full.fillna(media)), 0)
+    c[f"bwt_{est.lower()}_received_to_packed_full"] = full
+    if xd_com_recebido_embalado():
+        c[f"bwt_{est.lower()}_received_to_packed"] = full
+    else:
+        aero_valor = c[est].map(aero_por_codigo).fillna(media_aero)   # mesma meta antes/depois do voo
+        valor = c[est].map(por_codigo)
+        xd = c[est].str.contains("(XD)", regex=False)
+        c[f"bwt_{est.lower()}_received_to_packed"] = np.where(
+            ~xd & preenchida, np.where(tipo == AEROPORTO, aero_valor, valor.fillna(media)), 0)
 
     # embalado → saindo
     m = metas["meta_4_2"]
     por_codigo = pd.concat([_por_codigo(m, mes), _por_codigo(fmh_pckd, "Target Received to Transporting")])
-    media = _meta_do_mes(m, mes).mean()
+    media = _meta_do_mes(m, mes).mean() * fator
     valor = sem.map(por_codigo)
     c[f"bwt_{est.lower()}_packed_to_transporting"] = np.where(
         preenchida, np.where(tipo == AEROPORTO, aero_full, valor.fillna(media)), 0)
@@ -263,8 +329,13 @@ def _last_mile(c, metas, mes, tt):
     km = _num(c["HUB-XPT"]).fillna(0.0)
     da_rota = (_sem_xd(c["LMH"]) + ">" + _sem_xd(c["XPT"])).map(tt)
     por_km = np.where((km > 0) & (km < 3.0), 1.0, tt_normal(km))
-    por_km = np.where(km <= 0, 0.0, por_km)
-    c["bwt_lmh_transporting_to_xpt_arrived"] = np.where((km > 0) & da_rota.notnull(), da_rota, por_km)
+    if zero_e_vazio():   # não existe viagem de 0h: trecho HUB → XPT com 0 km usa o tempo da rota ou o mínimo
+        tem_trecho = ~_vazio(c["LMH"]) & ~_vazio(c["XPT"])
+        por_km = np.where(km <= 0, np.where(tem_trecho, premissas()["rotas"]["tt_min_h"], 0.0), por_km)
+        c["bwt_lmh_transporting_to_xpt_arrived"] = np.where(tem_trecho & da_rota.notnull(), da_rota, por_km)
+    else:
+        por_km = np.where(km <= 0, 0.0, por_km)
+        c["bwt_lmh_transporting_to_xpt_arrived"] = np.where((km > 0) & da_rota.notnull(), da_rota, por_km)
 
     _meta_na_estacao(c, metas["meta_6_0"], mes, "XPT", "bwt_lh_lmh_transported_to_xpt_to_delivering")
 
@@ -277,7 +348,7 @@ def _last_mile(c, metas, mes, tt):
     c.loc[~tem_xpt, "bwt_xpt_delivering_to_1st_attempt"] = 0.0
 
 
-def _bwt_do_mes(c, metas, periodo, tt, p):
+def _bwt_do_mes(c, metas, periodo, tt, p, primeiro_mes=None):
     mes = periodo[:-2] + "01"
     fmh_rcvd = metas["meta_3_0_1"][metas["meta_3_0_1"]["period_start"] == mes][["code", "Target Received to Transporting"]]
     fmh_pckd = metas["meta_3_0_2"][metas["meta_3_0_2"]["period_start"] == mes][["code", "Target Received to Transporting"]]
@@ -286,7 +357,7 @@ def _bwt_do_mes(c, metas, periodo, tt, p):
     _fmh(c, fmh_pckd, "bwt_fmh_packed_to_transporting", p)
     _primeira_viagem(c, tt)
     for est, prox in [("SOC1", "SOC2"), ("SOC2", "SOC3"), ("SOC3", "SOC4"), ("SOC4", "LMH")]:
-        _soc(c, est, prox, metas, mes, fmh_rcvd, fmh_pckd)
+        _soc(c, est, prox, metas, mes, fmh_rcvd, fmh_pckd, primeiro_mes)
         if prox != "LMH":
             _viagem_entre_socs(c, est, prox, tt)
     _ultimo_soc_ao_destino(c, tt)
@@ -300,6 +371,10 @@ def preparar_metas(metas):
     # o processo atual não filtra estas abas (linha sem estação entra na média)
     sem_filtro = {"meta_4_2", "meta_7_0", "meta_7_1", "meta_8"}
     metas = {k: (v if k in sem_filtro else _com_codigo(v)).copy() for k, v in metas.items()}
+    if zero_e_vazio():   # não existe tempo zero: meta 0 vale como vazio (usa a média do mês)
+        for df in metas.values():
+            for col in [c for c in df.columns if _MES.match(str(c)) or c == "Target Received to Transporting"]:
+                df[col] = df[col].where(~(_num(df[col]) <= 0))
     for k in ["meta_3_0_1", "meta_3_0_2"]:
         valor = _num(metas[k]["Target Received to Transporting"])
         metas[k]["Target Received to Transporting"] = valor.fillna(valor.mean())
@@ -351,9 +426,10 @@ def resumo_1o_soc(caminhos):
 
 
 # ---------------- Execução ----------------
-def calcular_bwt(malha, rotas, metas, subregiao, spx_info, lista_estacoes):
+def calcular_bwt(malha, rotas, metas, subregiao, spx_info, lista_estacoes, primeiro_mes_socs=None):
     """
     malha: saída da etapa 1; rotas: saída da etapa 3 ([T] 4.1).
+    primeiro_mes_socs: primeiro_mes_dos_socs(tempo real por estação), para a curva de SOC novo (opcional).
     Devolve {"bwt_caminhos": BWT por caminho, "bwt_resumo": raw_bwt, "bwt_1o_soc": raw_data_1st_SOC}.
     """
     p = {**premissas()["bwt"], **premissas()["rotas"]}
@@ -370,7 +446,7 @@ def calcular_bwt(malha, rotas, metas, subregiao, spx_info, lista_estacoes):
         c = rede[rede["period_start"] == periodo].copy()
         r = tabela_rotas[tabela_rotas["period_start"].str[:10] == periodo]
         tt = _num(r.drop_duplicates("Route").set_index("Route")["TTFinal"])
-        meses.append(_bwt_do_mes(c, metas, periodo, tt, p))
+        meses.append(_bwt_do_mes(c, metas, periodo, tt, p, primeiro_mes_socs))
     saida = pd.concat(meses, ignore_index=True)
 
     horas = saida[COLUNAS_BWT].apply(_num).fillna(0.0)

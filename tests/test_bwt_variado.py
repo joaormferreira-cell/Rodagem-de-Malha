@@ -19,6 +19,7 @@ sys.path.insert(0, str(RAIZ))
 from malha.calculo.bwt import (COLUNAS_1O_SOC, COLUNAS_RESUMO, COLUNAS_SAIDA, GRUPO_1O_SOC,  # noqa: E402
                                GRUPO_RESUMO, calcular_bwt)
 from malha.comparar import _diferencas, novo_simulador  # noqa: E402
+from malha.configuracao import paridade_com_o_antigo  # noqa: E402
 from malha.leitura import ler_aba, ler_api  # noqa: E402
 from malha.pipeline import METAS  # noqa: E402
 
@@ -148,7 +149,7 @@ def test_bwt_igual_ao_original_em_todos_os_casos(tmp_path):
     aba = list(csv.reader(open(tmp_path / "metas_1mSxSQ" / "[T] 4.1 TT and SOC Packed to Transporting to SOC.csv",
                                encoding="utf-8")))
     rotas = pd.DataFrame([l + [""] * (len(aba[2]) - len(l)) for l in aba[3:]], columns=aba[2])
-    with redirect_stdout(io.StringIO()):
+    with redirect_stdout(io.StringIO()), paridade_com_o_antigo():   # o antigo usa meta 0 como 0
         nova = calcular_bwt(rede, rotas, {k: ler_aba(tmp_path, k) for k in METAS},
                             ler_aba(tmp_path, "estacoes_subregiao"), ler_aba(tmp_path, "spx_info"),
                             ler_api(tmp_path, "estacoes_estado"))

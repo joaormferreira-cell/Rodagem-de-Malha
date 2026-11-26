@@ -23,7 +23,7 @@ from malha.pipeline import METAS  # noqa: E402
 from test_bwt_variado import _montar_pasta  # noqa: E402
 
 
-def _caminhos(tmp_path):
+def _caminhos(tmp_path, primeiro_mes=None):
     rede = _montar_pasta(tmp_path, semente=5, n=500)
     aba = list(csv.reader(open(tmp_path / "metas_1mSxSQ" / "[T] 4.1 TT and SOC Packed to Transporting to SOC.csv",
                                encoding="utf-8")))
@@ -31,7 +31,7 @@ def _caminhos(tmp_path):
     with redirect_stdout(io.StringIO()):
         return calcular_bwt(rede, rotas, {k: ler_aba(tmp_path, k) for k in METAS},
                             ler_aba(tmp_path, "estacoes_subregiao"), ler_aba(tmp_path, "spx_info"),
-                            ler_api(tmp_path, "estacoes_estado"))["bwt_caminhos"]
+                            ler_api(tmp_path, "estacoes_estado"), primeiro_mes)["bwt_caminhos"]
 
 
 def test_soma_dos_kpis_igual_ao_total(tmp_path):
@@ -130,3 +130,125 @@ def test_meta_x_realizado():
     assert t.loc[KPI["M24"], "dif_h"] == 1.0             # 4h realizado − 3h meta
     assert t.loc["M56 SOC to Pickup Point", "situacao"] == "sem meta"
     assert "Z Pedidos sem nenhum bipe" not in t.index
+
+
+def test_variacao_mes_a_mes(tmp_path):
+    """Variação de cada step = parte 'tempo mudou' + parte 'volume mudou'; médias iguais às abas By Step antigo."""
+    from malha.calculo.by_step_antiga import dados_by_step_antiga
+    from malha.calculo.variacao import variacao_mes_a_mes
+    caminhos = _caminhos(tmp_path)
+    v = variacao_mes_a_mes(caminhos)
+    assert len(v) and np.allclose(v["tempo"] + v["volume"], v["var_h"])
+    d = dados_by_step_antiga(caminhos)
+    media = d["horas"] / d["pedidos"]
+    br = v[v["recorte"] == "BR - BR"]
+    assert np.allclose([media.at[r.step, r.mes1] for r in br.itertuples()], br["media1"])
+    assert br["explicacao"].str.startswith("Tempo ").all()
+
+
+def test_responsaveis_fecham_com_o_bwt(tmp_path):
+    """Soma dos efeitos das estações/rotas = variação do BWT total; na aba, a linha de total é fórmula e fecha."""
+    from malha.calculo.by_step_antiga import dados_by_step_antiga
+    from malha.calculo.variacao import metas_por_estacao, responsaveis
+    from malha.excel_by_step import tabela_raw_antiga
+    from malha.excel_tabelas import TOTAL_RESP, tabela_responsaveis
+    caminhos = _caminhos(tmp_path)
+    aba = list(csv.reader(open(tmp_path / "metas_1mSxSQ" / "[T] 4.1 TT and SOC Packed to Transporting to SOC.csv",
+                               encoding="utf-8")))
+    rotas = pd.DataFrame([l + [""] * (len(aba[2]) - len(l)) for l in aba[3:]], columns=aba[2])
+    with redirect_stdout(io.StringIO()):
+        metas = metas_por_estacao({k: ler_aba(tmp_path, k) for k in METAS})
+    r = responsaveis(caminhos, rotas, metas)
+    assert len(r) and set(r["tipo"]) <= {"estação", "rota", "outros"}
+    for recorte, spm in [("BR - BR", False), ("SPM - SPM", True)]:
+        d = dados_by_step_antiga(caminhos, spm=spm)
+        bwt = d["total_horas"] / d["total_pedidos"]
+        for m0, m1 in zip(d["meses"], d["meses"][1:]):
+            soma = r[(r["recorte"] == recorte) & (r["mes1"] == m1)]["ef"].sum()
+            assert np.isclose(soma, bwt[m1] - bwt[m0])
+    t = tabela_responsaveis(r, tabela_raw_antiga(caminhos))
+    total = t.df.index[t.df["step"] == TOTAL_RESP]
+    assert len(total) and t.n_falso == 0 and all(t.df.loc[total, "fecha"])
+    i = total[0]
+    assert t.celulas[(i, "ef")][1].startswith("=") and "SUMIFS" in t.celulas[(i, "h0")][1]
+    assert t.celulas[(i, "fecha")][1].startswith("=ABS(SUM(")
+    formulas = [c[1] for c in t.celulas.values() if c[0] == "formula"]
+    assert not [f for f in formulas if "{" in f]   # nenhum marcador sem trocar pela célula
+    detalhe = [j for j in range(t.n) if t.df.at[j, "tipo"] in ("estação", "rota")]
+    assert all(t.celulas[(j, "ef_t")][0] == "formula" for j in detalhe)   # efeitos em fórmula, sem exceção
+
+
+def test_m07_aberto_em_target_lt_e_target_share():
+    """M07: pedidos = pedidos SPX × Target Share da [T] 2.0 (mês sem valor: o último antes); horas × pedidos iguais."""
+    from malha.calculo.by_step import CANAIS, FONTE_PREMISSA_DROPOFF, KPI, dropoff_pelo_target_share
+    from malha.checagens import _aba_2_0_nao_fecha
+    d2d, fbs = CANAIS["spx_flag"], CANAIS["fbs_flag"]
+    meta = pd.DataFrame({"attempt_month": ["2026-10-01", "2026-12-01", "2026-10-01", "2026-10-01"],
+                         "spx_channel": [d2d, d2d, d2d, fbs], "main_route": "BR - BR",
+                         "kpi": [KPI["M07"], KPI["M07"], KPI["M01"], KPI["M07"]],
+                         "bwt_n": [191.0, 210.0, 2500.0, 5.0], "bwt_d": [100.0, 105.0, 100.0, 10.0]})
+    # linhas da aba como vêm da planilha: LT*Share, Target LT, Target Share (dezembro sem Target Share)
+    aba = pd.DataFrame({"2026-10-01": ["1.91", "3.98", "48%"], "2026-12-01": ["2.00", "", ""]})
+    m = dropoff_pelo_target_share(meta, aba)
+    assert np.allclose(m["bwt_d"], [48.0, 50.4, 100.0, 10.0])      # 48% em out; dezembro usa outubro
+    assert list(m["bwt_n"]) == list(meta["bwt_n"])                  # BWT da etapa não muda
+    assert np.isclose(m.loc[0, "bwt_n"] / m.loc[0, "bwt_d"], 3.979, atol=1e-3)   # média = Target LT
+    assert m.loc[0, "fonte_pct_dropoff"] == "[T] 2.0 Target Share 2026-10"
+    sem_share = dropoff_pelo_target_share(meta, aba.iloc[:1])
+    assert sem_share.loc[0, "pct_dropoff"] == 0.45 and sem_share.loc[0, "fonte_pct_dropoff"] == FONTE_PREMISSA_DROPOFF
+    # check da aba: LT*Share = Target LT × Target Share
+    assert _aba_2_0_nao_fecha(aba, ["2026-10-01"]) == []
+    errada = aba.assign(**{"2026-10-01": ["2.50", "3.98", "48%"]})
+    assert len(_aba_2_0_nao_fecha(errada, ["2026-10-01"])) == 1
+
+
+def test_estacoes_sem_meta_propria(tmp_path):
+    """Lista só estação usada pela demanda que não tem meta própria na aba do step; tirar a meta faz ela aparecer."""
+    from malha.calculo.variacao import STEP_META, estacoes_sem_meta, metas_por_estacao
+    caminhos = _caminhos(tmp_path)
+    with redirect_stdout(io.StringIO()):
+        metas = metas_por_estacao({k: ler_aba(tmp_path, k) for k in METAS})
+    antes = estacoes_sem_meta(caminhos, metas)
+    usados = caminhos.loc[pd.to_numeric(caminhos["bwt_soc1_packed_to_transporting"]) > 0, "SOC1"].str.replace(
+        "(XD)", "", regex=False)
+    soc = next(s for s in usados if s in set(metas.loc[metas["chave"] == "meta_4_2", "code"]))   # tem meta própria
+    sem_soc = metas[~((metas["chave"] == "meta_4_2") & (metas["code"] == soc))]
+    depois = estacoes_sem_meta(caminhos, sem_soc)
+    nova = depois.merge(antes, how="left", indicator=True).query("_merge == 'left_only'")
+    assert set(nova["estacao"]) == {soc} and nova["aba"].str.contains("4.2").all()
+    assert set(STEP_META["bwt_soc1_packed_to_transporting"]) == {"meta_4_2"}
+
+
+def test_xd_processado_e_curva_de_soc_novo(tmp_path):
+    """XD tem o recebido→embalado do SOC (0h só no modo do software antigo); SOC sem meta = média × curva pela idade."""
+    from malha.calculo.bwt import ANTIGO, fator_soc_novo
+    from malha.configuracao import paridade_com_o_antigo
+    base = {"SOC-A": ANTIGO, "SOC-B": "2026-09"}
+    assert fator_soc_novo("SOC-A", "2026-11-01", base) == 1.0              # SOC antigo
+    assert fator_soc_novo("SOC-B(XD)", "2026-11-01", base) == 1.4          # 3º mês
+    assert fator_soc_novo("SOC-B", "2027-03-01", base) == 1.2              # 7º mês
+    assert fator_soc_novo("SOC-B", "2027-04-01", base) == 1.0              # 8º mês em diante
+    assert fator_soc_novo("SOC-NOVO", "2026-11-01", base) == 1.4           # fora do real = recém-aberto
+    assert fator_soc_novo("FMH-X", "2026-11-01", base) == 1.0 and fator_soc_novo("SOC-NOVO", "2026-11-01", {}) == 1.0
+
+    c = _caminhos(tmp_path / "a")
+    xd = c["SOC1"].fillna("").str.contains("(XD)", regex=False)
+    assert xd.any()
+    rec = pd.to_numeric(c.loc[xd, "bwt_soc1_received_to_packed"])
+    assert (rec > 0).all() and np.allclose(rec, pd.to_numeric(c.loc[xd, "bwt_soc1_received_to_packed_full"]))
+    with paridade_com_o_antigo():
+        antigo = _caminhos(tmp_path / "b")
+    assert (pd.to_numeric(antigo.loc[xd, "bwt_soc1_received_to_packed"]) == 0).all()
+
+    # SOC sem meta própria (SOC-SEM-META do exemplo) fora da base do real = recém-aberto → média × 1,4;
+    # os outros SOCs ficam como antigos (1,0)
+    socs = set(pd.concat([c[s] for s in ["SOC1", "SOC2", "SOC3", "SOC4"]]).fillna("")
+               .str.replace("(XD)", "", regex=False)) - {"", "SOC-SEM-META"}
+    novo = _caminhos(tmp_path / "c", {s: ANTIGO for s in socs})
+    sem = c["SOC1"].fillna("").str.replace("(XD)", "", regex=False) == "SOC-SEM-META"
+    assert sem.any()
+    for col in ["bwt_soc1_received_to_packed_full", "bwt_soc1_packed_to_transporting"]:
+        assert np.allclose(pd.to_numeric(novo.loc[sem, col]), 1.4 * pd.to_numeric(c.loc[sem, col]))
+    outros = ~sem & (c["SOC1"].fillna("") != "")
+    assert np.allclose(pd.to_numeric(novo.loc[outros, "bwt_soc1_packed_to_transporting"]),
+                       pd.to_numeric(c.loc[outros, "bwt_soc1_packed_to_transporting"]))

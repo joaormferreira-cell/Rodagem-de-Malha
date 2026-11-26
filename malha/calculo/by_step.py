@@ -9,6 +9,7 @@ Como cada tempo da meta vira um KPI (onde começa e termina cada KPI vem do cál
   - estação aeroporto no lugar de um SOC vira M36 (recebido→saída do aeroporto).
 Média de um KPI = bwt_n ÷ bwt_d, contando só quem passou pela etapa (tempo > 0), como no realizado.
 """
+import re
 import unicodedata
 
 import numpy as np
@@ -79,7 +80,11 @@ _SEM_META = [
     (["Z"], "Linha de controle da By Step, não é etapa."),
 ]
 _JUNTA = {KPI["M01"]: "Junta M02 + M03 + M04 da By Step (a aba [T] 1.0 tem um número só).",
-          KPI["M05+M06"]: "Junta M05 + M06 da By Step (a aba [T] 3.1 tem um número só)."}
+          KPI["M05+M06"]: "Junta M05 + M06 da By Step (a aba [T] 3.1 tem um número só).",
+          KPI["M07"]: ("A Rodagem usa o LT*Share da [T] 2.0 (tempo diluído em todos os pedidos SPX); aqui ele "
+                       "fica aberto em Target LT × Target Share da própria aba: tempo e % dos pedidos que passam "
+                       "por dropoff (coluna pct_dropoff da aba raw_meta_by_step), como no real. O BWT da etapa "
+                       "não muda.")}
 
 
 def observacao(kpi, tem_meta):
@@ -363,8 +368,8 @@ def leg_tipo(kpi):
 CHECAGENS_ESTACAO = [
     ("M01", "APT + FBS = 100% dos pedidos", ["M01", "M05+M06"], None),
     ("M05+M06", "FBS = LH saindo do FBS (para SOC ou LMH)", ["M05+M06"], ["M13", "M15", "M17"]),
-    ("M07", "Dropoff→Pickup = APT", ["M07"], ["M01"]),
-    ("M09", "Pickup→SOC + Pickup→FMH + Pickup→LMH = Dropoff→Pickup", ["M09", "M10", "M11"], ["M07"]),
+    ("M09", "Pickup→SOC + Pickup→FMH + Pickup→LMH = APT (todo pedido SPX é coletado)", ["M09", "M10", "M11"],
+     ["M01"]),
     ("M18", "FMH recebido = Pickup→FMH", ["M18"], ["M10"]),
     ("M19", "FMH saída = FMH recebido", ["M19"], ["M18"]),
     ("M20", "LH saindo do FMH = FMH saída", ["M20", "M21", "M99a"], ["M19"]),
@@ -382,6 +387,13 @@ CHECAGENS_ESTACAO = [
     ("M63", "Entrega do XPT = XPT saída", ["M63"], ["M49"]),
     ("M62", "Entrega do LMH + entrega do XPT = 100% dos pedidos", ["M62", "M63"], None),
 ]
+CHECAGENS_SOC_XD = [   # só com a premissa [bwt] xd_com_recebido_embalado: o transbordo também é processado
+    ("M24", "SOC1 recebido→embalado = SOC1 saída (o transbordo também é processado)", ["M24"], ["M25"]),
+    ("M27", "SOC2 recebido→embalado = SOC2 saída (o transbordo também é processado)", ["M27"], ["M28"]),
+    ("M30", "SOC3+ recebido→embalado = SOC3+ saída (o transbordo também é processado)", ["M30"], ["M31"]),
+]
+SEM_CHECAGEM_SOC_XD = ("SOC recebido→embalado (M24, M27, M30): o transbordo (XD) tem o tempo do próprio SOC "
+                       "(premissa [bwt] xd_com_recebido_embalado), então quem entra no SOC = quem sai.")
 SEM_CHECAGEM_SOC = ("SOC recebido→embalado (M24, M27, M30): sem check de entrada/saída, porque o transbordo (XD) "
                     "passa sem ser processado e fica de fora dessas linhas.")
 TOLERANCIA_CHECK = 1e-6   # relativa: |a − b| ≤ tolerância × MAX(1, |a|, |b|)
@@ -390,3 +402,80 @@ TOLERANCIA_CHECK = 1e-6   # relativa: |a − b| ≤ tolerância × MAX(1, |a|, |
 def confere(a, b, tol=TOLERANCIA_CHECK):
     """Mesma conta das células de check do Excel."""
     return abs(a - b) <= tol * max(1.0, abs(a), abs(b))
+
+
+# ---------- M07 Dropoff → Pickup: aberta em Target LT × Target Share da aba [T] 2.0 ----------
+FONTE_PREMISSA_DROPOFF = "premissa [by_step] pct_dropoff_padrao (aba [T] 2.0 sem Target Share)"
+_MES_COL = re.compile(r"^\d{4}-\d{2}-01$")
+
+
+def _pct(v):
+    """'48%' → 0.48; '0,48' ou 0.48 → 0.48; vazio, zero ou fora de 0–100% → NaN."""
+    t = str(v).strip().replace(",", ".")
+    try:
+        x = float(t[:-1]) / 100 if t.endswith("%") else float(t)
+    except ValueError:
+        return np.nan
+    return x if 0 < x <= 1 else np.nan
+
+
+def _horas(v):
+    """Tempo em horas da aba; vazio, zero ou texto → NaN (não existe tempo zero)."""
+    try:
+        x = float(str(v).strip().replace(",", "."))
+    except ValueError:
+        return np.nan
+    return x if x > 0 else np.nan
+
+
+def linha_da_aba_2_0(meta_2_0, chave, mes, converter):
+    """Valor de uma linha da aba [T] 2.0 (posição em [by_step]) no mês; sem valor: o último mês antes com valor."""
+    from ..configuracao import premissas
+    linha = int(premissas().get("by_step", {}).get(chave)) - 1
+    meses = sorted(c for c in meta_2_0.columns if _MES_COL.match(str(c)) and str(c) <= mes)
+    if len(meta_2_0) > linha:
+        for m in reversed(meses):
+            v = converter(meta_2_0[m].iloc[linha])
+            if pd.notna(v):
+                return v, m
+    return np.nan, None
+
+
+def dropoff_pelo_target_share(meta, meta_2_0):
+    """
+    A Rodagem usa a 1ª linha da aba [T] 2.0 (LT*Share): o tempo de Dropoff → Pickup diluído em todos os pedidos SPX.
+    A By Step conta a etapa só nos pedidos que passam por dropoff (Big Seller + PUDO). A própria aba abre o LT*Share em
+    Target LT × Target Share; na linha M07 do SPX D2D:
+        pedidos (bwt_d) = pedidos SPX × Target Share       horas × pedidos (bwt_n) = iguais
+    → o tempo médio vira o Target LT e o % de pedidos vira o Target Share; o BWT da etapa e o total não mudam.
+    Mês sem Target Share: o último mês antes com valor; aba sem nenhum: premissa [by_step] pct_dropoff_padrao.
+    Colunas novas: pct_dropoff e fonte_pct_dropoff (só nas linhas M07 do SPX D2D).
+    """
+    from ..configuracao import premissas
+    m = meta.copy()
+    m["pct_dropoff"], m["fonte_pct_dropoff"] = np.nan, ""
+    alvo = (m["kpi"] == KPI["M07"]) & (m["spx_channel"] == CANAIS["spx_flag"])
+    if not alvo.any():
+        return m
+    padrao = float(premissas().get("by_step", {}).get("pct_dropoff_padrao", 0.45))
+    escolha = {}
+    for mes in m.loc[alvo, "attempt_month"].unique():
+        v, de = linha_da_aba_2_0(meta_2_0, "linha_target_share", str(mes)[:10], _pct)
+        escolha[mes] = (v, f"[T] 2.0 Target Share {de[:7]}") if de else (padrao, FONTE_PREMISSA_DROPOFF)
+    m.loc[alvo, "pct_dropoff"] = m.loc[alvo, "attempt_month"].map(lambda x: escolha[x][0])
+    m.loc[alvo, "fonte_pct_dropoff"] = m.loc[alvo, "attempt_month"].map(lambda x: escolha[x][1])
+    m.loc[alvo, "bwt_d"] = pd.to_numeric(m.loc[alvo, "bwt_d"]) * m.loc[alvo, "pct_dropoff"]
+    if "media_h" in m.columns:
+        m.loc[alvo, "media_h"] = pd.to_numeric(m.loc[alvo, "bwt_n"]) / m.loc[alvo, "bwt_d"]
+    return m
+
+
+def checagens_estacao():
+    """Checks de estação das abas By Step (com os de SOC quando o transbordo é processado)."""
+    from ..configuracao import xd_com_recebido_embalado
+    return CHECAGENS_ESTACAO + (CHECAGENS_SOC_XD if xd_com_recebido_embalado() else [])
+
+
+def nota_sem_checagem_soc():
+    from ..configuracao import xd_com_recebido_embalado
+    return SEM_CHECAGEM_SOC_XD if xd_com_recebido_embalado() else SEM_CHECAGEM_SOC

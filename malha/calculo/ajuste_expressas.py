@@ -7,7 +7,7 @@ Tempo de viagem da rota alterada: expressa oficial (só se virou expressa) → N
 import numpy as np
 import pandas as pd
 
-from ..configuracao import premissas
+from ..configuracao import premissas, zero_e_vazio
 from .tempo_viagem import tt_expressa, tt_normal
 
 SIM = {"TRUE", "T", "S", "SIM", "1", "1.0"}
@@ -86,8 +86,9 @@ def aplicar_ajuste(rotas, lista, expressas_bruto, new_tt):
 
     p1 = quer_expressa & tt_oficial.notna() & mes.notna() & inicio.notna() & (mes >= inicio)
     p2 = ~p1 & alvo["Route"].map(new_tt).notna()
-    por_km_normal = np.where(km <= 0, 0.0, np.where(km < p["dist_min_tt_km"], p["tt_min_h"], tt_normal(km)))
-    por_km_expressa = np.where(km <= 0, 0.0, tt_expressa(km))
+    zero = p["tt_min_h"] if zero_e_vazio() else 0.0   # não existe viagem de 0h
+    por_km_normal = np.where(km <= 0, zero, np.where(km < p["dist_min_tt_km"], p["tt_min_h"], tt_normal(km)))
+    por_km_expressa = np.where(km <= 0, zero, tt_expressa(km))
     tt = np.select([p1, p2, quer_expressa], [tt_oficial, alvo["Route"].map(new_tt), por_km_expressa], por_km_normal)
 
     fila = pd.to_numeric(alvo["TT Queue and Unloading"], errors="coerce").fillna(0.0)

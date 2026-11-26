@@ -397,3 +397,24 @@ def test_simuladores_no_padrao_do_excel(tmp_path):
     assert abs(wv[ABA["sim_ini"]]["C9"].value - s["resumo"]["soma_b_h"]) < 1e-9
     formulas = [c.value for row in ini.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith("=")]
     assert any("'Premissas'!" in v for v in formulas)                                         # 1/0 da Premissas
+
+
+def test_tempo_zero_vale_como_vazio():
+    """Não existe tempo zero: meta 0 usa a média dos outros (sem contar o zero); TT 0 cai para a próxima prioridade."""
+    from malha.calculo.bwt import _meta_do_mes, _por_codigo, preparar_metas
+    from malha.calculo.rotas import preparar_new_tt
+    from malha.configuracao import paridade_com_o_antigo
+    meta = pd.DataFrame({"code": ["SOC-A", "SOC-B", "SOC-C"], "2026-11-01": ["0", "10", "12"]})
+    fmh = pd.DataFrame({"period_start": ["2026-11-01"] * 2, "code": ["FMH-A", "FMH-B"],
+                        "Target Received to Transporting": ["0", "4"]})
+    metas = lambda: {"meta_4_2": meta.copy(), "meta_3_0_1": fmh.copy(), "meta_3_0_2": fmh.copy()}
+    preparadas = preparar_metas(metas())
+    m = preparadas["meta_4_2"]
+    assert (preparadas["meta_3_0_1"]["Target Received to Transporting"].astype(float) == 4).all()   # FMH 0 → média
+    assert pd.isna(_por_codigo(m, "2026-11-01")["SOC-A"]) and _meta_do_mes(m, "2026-11-01").mean() == 11
+    new_tt = pd.DataFrame({"ORIGEM": ["SOC-A", "SOC-B"], "DESTINO": ["HUB-1", "HUB-2"], "TT HRS": ["0:00", "5:30"],
+                           "STATUS DA ROTA": ["ATIVA", "ATIVA"]})
+    assert preparar_new_tt(new_tt) == {"SOC-B>HUB-2": 5.5}
+    with paridade_com_o_antigo():   # comparação com o software antigo: o zero continua zero
+        m = preparar_metas(metas())["meta_4_2"]
+        assert _por_codigo(m, "2026-11-01")["SOC-A"] == 0 and preparar_new_tt(new_tt)["SOC-A>HUB-1"] == 0

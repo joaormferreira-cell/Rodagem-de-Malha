@@ -33,8 +33,8 @@ _NOTAS = {
     KPI["M05+M06"]: ("A meta ([T] 3.1, cerca de 16h) parece cobrir só pago → recebido no FBS (M05). "
                      "Recebido → saída (M06, cerca de 12h no real) fica sem meta. Confirmar com o dono da [T] 3.1 "
                      "antes de tratar como problema da operação."),
-    KPI["M07"]: ("A meta [T] 2.0 vem diluída em todos os pedidos; aqui ela foi convertida para os pedidos que passam "
-                 "por dropoff (% do real). O peso no BWT é o mesmo."),
+    KPI["M07"]: ("Meta = Target LT para o Target Share dos pedidos (aba [T] 2.0). A diferença de % de pedidos mostra "
+                 "se passa mais ou menos pedido por dropoff do que o target."),
     KPI["M24"]: _NOTA_XD, KPI["M27"]: _NOTA_XD, KPI["M30"]: _NOTA_XD,
 }
 # % de pedidos da meta que não dá para comparar direto com a By Step (o peso no BWT não muda, só a abertura):
@@ -50,8 +50,6 @@ def _ajustar_meta(em, er):
     for etapa, par in _MESMO_PCT.items():
         if etapa in em.index and par in em.index and em.at[par, "share"] > em.at[etapa, "share"]:
             em.at[etapa, "share"] = em.at[par, "share"]
-    if KPI["M07"] in em.index and er["share"].get(KPI["M07"], 0) > 0:   # meta diluída: usa o % de quem passa no real
-        em.at[KPI["M07"], "share"] = er.at[KPI["M07"], "share"]
     em["horas"] = peso / em["share"]
     return em
 

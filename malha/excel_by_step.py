@@ -15,7 +15,7 @@ from datetime import datetime
 import pandas as pd
 from xlsxwriter.utility import xl_rowcol_to_cell
 
-from .calculo.by_step import (CHECAGENS_ESTACAO, ETAPAS_BY_STEP, KPI, SEM_CHECAGEM_SOC, TOLERANCIA_CHECK, TOTAL,
+from .calculo.by_step import (ETAPAS_BY_STEP, KPI, TOLERANCIA_CHECK, TOTAL, checagens_estacao, nota_sem_checagem_soc,
                               confere, dados_bwt_por_etapa, leg_tipo, observacao, ordem_by_step)
 from .calculo.by_step_antiga import (CHECAGENS_ANTIGAS, ETAPAS_ANTIGAS, FULL, NOTA_FULL, NOTA_NAO_TRANSBORDO,
                                      SEM_CHECAGEM_ANTIGA, dados_by_step_antiga)
@@ -29,7 +29,10 @@ RAW_META, RAW_ANTIGA = ABA["raw_meta"], ABA["raw_antiga"]
 
 # ---------------- abas de dados (verdes) ----------------
 def tabela_raw_meta(meta):
-    df = meta[["attempt_month", "spx_channel", "main_route", "kpi", "bwt_n", "bwt_d"]].copy()
+    extra = [c for c in ["pct_dropoff", "fonte_pct_dropoff"] if c in meta.columns]
+    df = meta[["attempt_month", "spx_channel", "main_route", "kpi", "bwt_n", "bwt_d", *extra]].copy()
+    if "pct_dropoff" in df.columns:
+        df["pct_dropoff"] = pd.to_numeric(df["pct_dropoff"], errors="coerce")
     for c in ["bwt_n", "bwt_d"]:
         df[c] = pd.to_numeric(df[c], errors="coerce")
     df["media_h"] = df["bwt_n"] / df["bwt_d"]
@@ -42,8 +45,12 @@ def tabela_raw_meta(meta):
         Coluna("bwt_d", "bwt_d", fmt="#,##0", largura=14),
         Coluna("media_h", "media_h", "formula", formula='=IF(N({bwt_d})=0,"",{bwt_n}/{bwt_d})',
                py=lambda r: r["bwt_n"] / r["bwt_d"] if r["bwt_d"] else None, fmt="#,##0.00"),
+        *([Coluna("pct_dropoff", "pct_dropoff", fmt="0.0%", largura=12),
+           Coluna("fonte_pct_dropoff", "fonte_pct_dropoff", "texto", largura=34)] if extra else []),
     ], "Meta da Rodagem no formato da By Step: bwt_n = horas × pedidos/dia, bwt_d = pedidos/dia, media_h = bwt_n ÷ "
-       f"bwt_d, por mês × canal × rota macro × etapa. Base das abas {ABA['bs_br']}, {ABA['bs_spm']} e {ABA['bs_canal']}.",
+       f"bwt_d, por mês × canal × rota macro × etapa. Base das abas {ABA['bs_br']}, {ABA['bs_spm']} e {ABA['bs_canal']}. "
+       "M07 Dropoff to Pickup (SPX D2D): bwt_d = pedidos SPX × pct_dropoff (Target Share da aba [T] 2.0: só quem "
+       "passa por dropoff, como na By Step); bwt_n não muda, então o BWT da etapa é o mesmo.",
        "Source: Rodagem de Malha 2.0 (meta_by_step, calculado a partir dos caminhos da demanda S&OP)",
        COR["aba_input"], congelar=4, o_que_confere="Sem erro e sem número negativo em nenhuma coluna")
 
@@ -237,11 +244,11 @@ def preparar_abas(resultados):
         linhas = [{"chave": k, "rotulos": [k, *leg_tipo(k)], "obs": observacao(k, k in com), "com_dado": k in com,
                    "fora_da_soma": False} for k in kpis]
         regras = [(leg_tipo(KPI[onde])[0], texto, [KPI[c] for c in esq], None if dir_ is None else [KPI[c] for c in dir_])
-                  for onde, texto, esq, dir_ in CHECAGENS_ESTACAO]
+                  for onde, texto, esq, dir_ in checagens_estacao()]
         abas.append(AbaByStep(
             ABA[f"bs_{sufixo}"], f"Meta por etapa da By Step · SPX D2D + FF D2D · {rotulo} · sem CB. Avg time step, "
             f"% Share e BWT por mês, tudo em fórmula sobre a aba {RAW_META}.",
-            ["Etapa (KPI By Step)", "Leg", "Type"], [46, 13, 11], linhas, dados, regras, SEM_CHECAGEM_SOC,
+            ["Etapa (KPI By Step)", "Leg", "Type"], [46, 13, 11], linhas, dados, regras, nota_sem_checagem_soc(),
             raw_meta, campos_meta, rota, "total_by_step", par=ABA[f"bs_antigo_{sufixo}"]))
     for rota, spm, sufixo, rotulo in [("rota_br", False, "br", "BR > BR"), ("rota_spm", True, "spm", "SPM > SPM")]:
         dados = dados_by_step_antiga(caminhos, spm=spm)

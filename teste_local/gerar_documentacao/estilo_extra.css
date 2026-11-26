@@ -1,0 +1,25 @@
+.formula { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.2pt; background: #f3f6fa; border: 1px solid #c9dbee;
+             padding: 8px 12px; border-radius: 6px; margin: 6px 0 10px; line-height: 1.6; break-inside: avoid; white-space: pre-wrap; }
+.exemplo { border: 1px solid #b9d8c2; background: #f1f8f3; border-radius: 6px; padding: 8px 12px; margin: 6px 0 12px; break-inside: avoid; }
+.exemplo .tit { font-weight: 700; color: #24572f; display: block; margin-bottom: 3px; }
+.exemplo p:last-child, .exemplo ul:last-child, .exemplo table:last-child { margin-bottom: 0; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+tr.total td { font-weight: 700; border-top: 2px solid #1f4e79; background: #e8f0f8 !important; }
+table.conta td.c { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.6pt; white-space: nowrap; }
+table.conta td.r { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.6pt; text-align: right; white-space: nowrap; font-weight: 700; color: #1f4e79; }
+table.conta td.p { width: 22px; text-align: center; font-weight: 700; color: #1f4e79; }
+.simbolos { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; }
+.simbolos div { padding: 2px 0; border-bottom: 1px dotted #d5dbe3; }
+.simbolos b { display: inline-block; width: 104px; color: #1f4e79; }
+.ficha { display: grid; grid-template-columns: 130px 1fr; gap: 3px 12px; background: #f5f7fa; border: 1px solid #d5dbe3;
+           border-radius: 6px; padding: 8px 12px; margin: 4px 0 10px; font-size: 9.4pt; break-inside: avoid; }
+.ficha b { color: #24364d; }
+.aba { font-size: 15pt; color: #1f4e79; margin: 22px 0 6px; padding-bottom: 4px; border-bottom: 1.5px solid #c9dbee; break-after: avoid; }
+.aba .fam { font-size: 8pt; font-weight: 700; padding: 2px 8px; border-radius: 9px; margin-left: 8px; vertical-align: middle; color: #fff; }
+.fA { background: #1f4e79; }
+.fB { background: #3c8d50; }
+.fC { background: #c77c0e; }
+.fD { background: #8d2318; }
+table.cols td:first-child { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.3pt; color: #1f4e79; }
+table.cols td:last-child { color: #3d4a5c; }
+.secao.continua2 { break-before: auto; }

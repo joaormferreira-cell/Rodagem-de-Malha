@@ -8,7 +8,7 @@ Rotas (etapa 2): para cada trecho da malha (ex.: SOC-SP1 → SOC-RJ1) calcula
 import numpy as np
 import pandas as pd
 
-from ..configuracao import premissas
+from ..configuracao import premissas, tempo, zero_e_vazio
 from .malha import COLUNAS_DISTANCIA, COLUNA_DO_TRECHO, ESTACOES
 from .tempo_viagem import tt_expressa, tt_normal
 
@@ -49,7 +49,10 @@ def preparar_expressas(bruto):
             "TT": _hhmm_para_horas(df["Transit time atualizado"]),
             "inicio": pd.to_datetime(df[col_data], format="%d/%b/%y"),
         }))
-    return pd.concat(blocos).groupby(["Route", "TT"])["inicio"].min().reset_index()
+    tabela = pd.concat(blocos)
+    if zero_e_vazio():   # TT 00:00 vale como vazio: a rota cai para o New TT ou para o cálculo por km
+        tabela = tabela[tabela["TT"] > 0]
+    return tabela.groupby(["Route", "TT"])["inicio"].min().reset_index()
 
 
 def preparar_new_tt(bruto):
@@ -68,6 +71,8 @@ def preparar_new_tt(bruto):
         except (ValueError, IndexError):
             return np.nan
     tabela = pd.DataFrame({"Route": rota, "TT": df["TT HRS"].map(horas)}).dropna().drop_duplicates("Route")
+    if zero_e_vazio():   # TT 0 vale como vazio: a rota cai para o cálculo por km
+        tabela = tabela[tabela["TT"] > 0]
     return dict(zip(tabela["Route"], tabela["TT"]))
 
 
@@ -168,7 +173,7 @@ def espera_para_sair(rotas, tempos_soc, p):
     rotas[["N Carretas", "N Truck", "N Others"]] = pd.DataFrame(n, index=rotas.index)
     rotas["Total Vehicles"] = rotas[["N Carretas", "N Truck", "N Others"]].sum(axis=1)
 
-    carga = tempos_soc.assign(Loading=pd.to_numeric(tempos_soc["Loading"], errors="coerce"))
+    carga = tempos_soc.assign(Loading=tempo(tempos_soc["Loading"]))   # carregamento 0 vale como vazio (média)
     outros = carga["Sites"] == "Other"
     media_soc, media_outros = carga.loc[~outros, "Loading"].mean(), carga.loc[outros, "Loading"].mean()
     do_soc = rotas["Origin"].map(carga.set_index("Sites")["Loading"])
@@ -218,12 +223,17 @@ def fila_no_destino(rotas, arrived_received, periodo, p):
     tabela = arrived_received.copy()
     tabela[tabela.columns[3:]] = tabela[tabela.columns[3:]].apply(pd.to_numeric, errors="coerce")
     tabela = tabela.dropna()
-    if mes not in tabela.columns:
+    meses_tab = sorted(c for c in tabela.columns if str(c)[:2] == "20" and str(c)[8:] == "01")
+    anteriores = [m for m in meses_tab if m < mes]
+    usar = mes if mes in tabela.columns else (anteriores[-1] if zero_e_vazio() and anteriores else None)
+    if usar is None:
         print(f"AVISO: mês {mes} não está em Arrived to Received; fila = 0")
         fila = pd.Series(0.0, index=rotas.index)
         fonte = pd.Series("Sem dado do mês (0)", index=rotas.index)
     else:
-        horas = pd.to_numeric(tabela[mes], errors="coerce")
+        if usar != mes:
+            print(f"AVISO: mês {mes} não está em Arrived to Received; fila do último mês com dado ({usar[:7]})")
+        horas = tempo(tabela[usar])   # fila 0 vale como vazio (usa a média dos SOCs)
         do_soc = rotas["Dest"].map(pd.Series(horas.to_numpy(), index=tabela["code"]))
         para_soc = rotas["Dest"].str[:3] == "SOC"
         fila = pd.Series(np.where(para_soc, do_soc.fillna(horas.mean()), p["fila_nao_soc_h"]), index=rotas.index)
@@ -242,7 +252,7 @@ def fila_no_destino(rotas, arrived_received, periodo, p):
 def rotas_aereas_e_fixas(rotas, air_lh, p):
     """Aeroporto → aeroporto usa o TT da planilha de Air LH; rotas com TT fixo usam o valor da premissa."""
     aerea = (rotas["Origin"].str.split("-").str[0] == "Airport") & (rotas["Dest"].str.split("-").str[0] == "Airport")
-    tt_aereo = pd.to_numeric(air_lh.drop_duplicates("Route").set_index("Route")["TT (hours)"], errors="coerce")
+    tt_aereo = tempo(air_lh.drop_duplicates("Route").set_index("Route")["TT (hours)"])
     fixas = p["tt_final_fixo"]
     fixa = rotas["Route"].isin(fixas)
     rotas.loc[aerea, "TTFinal"] = rotas.loc[aerea, "Route"].map(tt_aereo)
