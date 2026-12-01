@@ -19,8 +19,14 @@ from .calculo.variacao import metas_por_estacao
 from .checagens import checar_inputs, checar_resultados
 from .gravar import exportar_para_botao
 from .relatorio import gerar_excel
+from .excel_caminhos import gerar_excel_caminhos
 from .calculo.malha import montar_malha
 from .calculo.rotas import calcular_rotas, preparar_new_tt
+from .calculo.rodagem_x_targets import comparar as comparar_targets
+from .calculo.targets import ler_mes_base, ler_targets
+from .calculo.tempo_real import ajustar_por_rota
+from .calculo.tempo_real import montar as montar_tempo_real
+from .configuracao import premissas
 from .leitura import ler_api, ler_aba
 
 
@@ -28,9 +34,40 @@ METAS = ["meta_1_0", "meta_2_0", "meta_2_1", "meta_3_0_1", "meta_3_0_2", "meta_3
          "meta_4_9", "meta_5_0", "meta_5_1_0", "meta_5_1_1", "meta_5_9", "meta_6_0", "meta_7_0", "meta_7_1", "meta_8"]
 
 
+def modo_targets():
+    """True no modo novo: tempo real de cada estação × fator da BWT Targets (sem as metas das áreas)."""
+    return premissas().get("targets", {}).get("fonte_tempos", "metas_areas") == "real_x_targets"
+
+
+def _ler_aba_opcional(pasta_dados, nome):
+    try:
+        return ler_aba(pasta_dados, nome)
+    except FileNotFoundError:
+        return None
+
+
 def ler_inputs(pasta_dados):
+    pasta = Path(pasta_dados)
+    targets = _ler_aba_opcional(pasta_dados, "targets")
+    mes_base = _ler_aba_opcional(pasta_dados, "targets_mes_base")
+    comum = {
+        # BWT Targets (aba Target + mês-base) e as bases de tempo real: obrigatórias só no modo real × Targets
+        "targets": ler_targets(targets) if targets is not None else None,
+        "targets_mes_base": ler_mes_base(mes_base),
+        "lh_real": _ler_opcional(pasta / "lh_real" / "realizado_rotas.csv"),
+        "by_step_realizado": _ler_opcional(pasta / "by_step" / "realizado.csv"),
+    }
+    if modo_targets():   # as metas das áreas não entram na conta; a fila e as metas são montadas em calcular()
+        return {**_ler_inputs_comuns(pasta_dados), **comum, "metas": {}, "arrived_received": None}
     return {
         "metas": {m: ler_aba(pasta_dados, m) for m in METAS},
+        "arrived_received": ler_aba(pasta_dados, "arrived_received"),
+        **_ler_inputs_comuns(pasta_dados), **comum,
+    }
+
+
+def _ler_inputs_comuns(pasta_dados):
+    return {
         "estacoes_subregiao": ler_aba(pasta_dados, "estacoes_subregiao"),
         "spx_info": ler_aba(pasta_dados, "spx_info"),
         "estacoes_estado": ler_api(pasta_dados, "estacoes_estado"),
@@ -42,11 +79,12 @@ def ler_inputs(pasta_dados):
         "new_tt": ler_aba(pasta_dados, "new_tt"),
         "spr": ler_aba(pasta_dados, "spr"),
         "tempos_soc": ler_aba(pasta_dados, "tempos_soc"),
-        "arrived_received": ler_aba(pasta_dados, "arrived_received"),
         "air_lh": ler_aba(pasta_dados, "air_lh"),
         "ajuste_expressas": ler_aba(pasta_dados, "ajuste_expressas"),
         # opcional: tempo real por estação (consultas/historico_3) → idade dos SOCs para a curva de SOC novo
         "tempo_real_estacoes": _ler_opcional(Path(pasta_dados) / "tempo_real" / "estacoes.csv"),
+        # opcional: tempo real por etapa e estação (consultas/historico_4) → coleta, chegada, entrega e FBS
+        "tempo_real_etapas": _ler_opcional(Path(pasta_dados) / "tempo_real" / "etapas.csv"),
     }
 
 
@@ -57,6 +95,13 @@ def _ler_opcional(arquivo):
 def calcular(entradas):
     malha = montar_malha(entradas["demanda"], entradas["distancias"],
                          entradas["estacoes_historico"], entradas["estacoes_base"])
+    extra = {}
+    if modo_targets():   # abas de meta e fila montadas com tempo real × fator da Targets (formato das áreas)
+        t = montar_tempo_real(entradas, malha)
+        entradas["metas"], entradas["arrived_received"] = t["metas"], t["arrived_received"]
+        entradas["avisos_targets"] = t["avisos"]
+        extra = {k: t[k] for k in ["tempo_por_estacao", "fatores_targets", "fatores_targets_rota",
+                                   "curva_soc_novo", "curva_soc_novo_detalhe"]}
     rotas_padrao = calcular_rotas(malha, entradas["expressas"], entradas["new_tt"], entradas["spr"],
                                   entradas["tempos_soc"], entradas["arrived_received"], entradas["air_lh"])
     rotas, _ = aplicar_ajuste(rotas_padrao, ler_lista(entradas.get("ajuste_expressas")),
@@ -64,12 +109,18 @@ def calcular(entradas):
     primeiro_mes = primeiro_mes_dos_socs(entradas.get("tempo_real_estacoes"))   # idade dos SOCs (SOC novo)
     bwt = calcular_bwt(malha, rotas, entradas["metas"], entradas["estacoes_subregiao"],
                        entradas["spx_info"], entradas["estacoes_estado"], primeiro_mes)
+    if modo_targets():   # cada caminho com o fator da sua rota da Targets (as abas de estação usam o fator Brasil)
+        bwt = ajustar_por_rota(bwt, rotas, extra["fatores_targets_rota"])
     # M07: o LT*Share da [T] 2.0 aberto em Target LT × Target Share (como a By Step conta); BWT igual
     meta = dropoff_pelo_target_share(meta_by_step(bwt["bwt_caminhos"], entradas["spx_info"]),
                                      entradas["metas"]["meta_2_0"])
+    if modo_targets():   # Rodagem × BWT Targets por canal e rota, com o check de direção
+        extra["rodagem_x_targets"] = comparar_targets(bwt["bwt_caminhos"], rotas, entradas["targets"],
+                                                      extra["fatores_targets_rota"])
     return {"malha": malha, "rotas_padrao": rotas_padrao, "rotas": rotas, **bwt, "by_step_meta": meta,
             "metas_estacoes": metas_por_estacao(entradas["metas"]),
-            "socs_primeiro_mes": pd.DataFrame(sorted(primeiro_mes.items()), columns=["soc", "primeiro_mes"])}
+            "socs_primeiro_mes": pd.DataFrame(sorted(primeiro_mes.items()), columns=["soc", "primeiro_mes"]),
+            **extra}
 
 
 def salvar(resultados, pasta_saida):
@@ -81,12 +132,32 @@ def salvar(resultados, pasta_saida):
         tabela.astype(str).to_parquet(pasta / f"{nome}.parquet", index=False)
         arquivos.append(pasta / f"{nome}.parquet")
     if "bwt_caminhos" in resultados:
-        arquivos.append(gerar_excel(resultados, pasta / f"Rodagem de Malha {datetime.now():%Y-%m-%d}.xlsx"))
+        principal = gerar_excel(resultados, pasta / f"Rodagem de Malha {datetime.now():%Y-%m-%d}.xlsx")
+        arquivos += [principal, gerar_excel_caminhos(resultados, principal)]   # caminhos: arquivo próprio ao lado
         arquivos += exportar_para_botao(resultados, pasta)   # CSVs para o botão da planilha
     else:   # rodagem interrompida: só as checagens
         resultados["checagens"].to_excel(pasta / "checagens.xlsx", index=False)
         arquivos.append(pasta / "checagens.xlsx")
     return arquivos
+
+
+def _checar_curva(resultados, pasta_saida, rel):
+    """Modo real × Targets: avisa quando a curva do SOC novo mudou desde a rodada anterior (mesma pasta de saída)."""
+    curva = resultados.get("curva_soc_novo")
+    anterior = Path(pasta_saida) / "curva_soc_novo.parquet"
+    if curva is None:
+        return
+    if not anterior.exists():
+        rel.add("results", "New SOC curve", "curve changed since the previous run", "OK",
+                acao="1st run with the automatic curve in this folder: nothing to compare.")
+        return
+    antes = pd.read_parquet(anterior).set_index("de")["fator_usado"].astype(float)
+    agora = curva.set_index("de")["fator_usado"].astype(float)
+    mudou = [f"{g}: {antes.get(g, float('nan')):.1f} → {v:.1f}" for g, v in agora.items()
+             if not abs(antes.get(g, float("nan")) - v) < 1e-9]
+    rel.conferir("results", "New SOC curve", "curve changed since the previous run", mudou, "WARNING",
+                 "The curve is recalculated with the actual time. Check the New SOC Curve tab; to lock it, "
+                 "[soc_novo] curva_automatica = false in premissas.toml.")
 
 
 def rodar(pasta_dados, pasta_saida):
@@ -136,6 +207,7 @@ def rodar(pasta_dados, pasta_saida):
             if atacar is not None:
                 resultados["onde_atacar"] = atacar
     checar_resultados(resultados, entradas, rel)
+    _checar_curva(resultados, pasta_saida, rel)
     rel.imprimir()
     arquivos = salvar({**resultados, "checagens": rel.tabela()}, pasta_saida)
     print(f"\nRodagem concluída em {time.perf_counter() - inicio:.1f}s. Arquivos:")

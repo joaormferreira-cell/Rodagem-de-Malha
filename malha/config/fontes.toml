@@ -192,3 +192,18 @@ intervalo = "A3:AA"
 [saida]
 planilha = ""
 meses_network_output = ["2026-11-01"]   # meses que vão para a aba Network BWT output (as outras abas recebem todos)
+
+# ---------- BWT Targets (planilha geral de metas de BWT) ----------
+# Na Inputs Rodagem, aba "BWT Targets": A1 = IMPORTRANGE da Target!B5:AG; AH1 = "Mês-base (último mês real)";
+# AH2 = IMPORTRANGE da Projection!C5 (último mês fechado da Targets).
+[planilhas.targets]
+planilha = "1QyNV-sDNCnRrKqo46pGxDQchty5ixWJQ4J1tgZGR-4o"
+pasta = "bwt_targets_1QyNV"
+aba = "BWT Targets"
+intervalo = "A1:AF"
+
+[planilhas.targets_mes_base]
+planilha = "1QyNV-sDNCnRrKqo46pGxDQchty5ixWJQ4J1tgZGR-4o"
+pasta = "bwt_targets_1QyNV"
+aba = "BWT Targets"
+intervalo = "AH1:AH2"

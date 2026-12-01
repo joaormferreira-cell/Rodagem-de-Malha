@@ -39,7 +39,7 @@ KPI = {
 }
 TOTAL = "FLOW BWT TOT"
 
-# Todas as linhas da By Step (base joao_bwt_by_step_mece), para a aba "By Step por canal" bater linha a linha com ela.
+# Todas as linhas da By Step (base joao_bwt_by_step_mece), para as abas "By Step BR/SPM" baterem linha a linha com ela.
 ETAPAS_BY_STEP = [
     "M02 Seller: Paid to Label", "M03 Seller: Label to Dropoff", "M04 Seller: Label to Pickup",
     "M05 FBS: Paid to Received", "M06 FBS: Received to Departure", "M07 FM: Dropoff to Pickup",
@@ -65,26 +65,26 @@ ETAPAS_BY_STEP = [
 
 # Por que uma etapa da By Step fica sem meta (código → explicação simples). Só aparece quando a etapa está vazia.
 _SEM_META = [
-    (["M02", "M03", "M04"], "A Rodagem tem uma meta só para M02 + M03 + M04: ver a linha M01 APT."),
-    (["M05", "M06"], "A Rodagem tem uma meta só para M05 + M06: ver a linha M05+M06."),
+    (["M02", "M03", "M04"], "The run has a single target for M02 + M03 + M04: see row M01 APT."),
+    (["M05", "M06"], "The run has a single target for M05 + M06: see row M05+M06."),
     (["M34", "M44", "M45", "M50", "M51", "M52"],
-     "Sem meta: é um trecho de volta (ex.: HUB → SOC). Nenhum caminho da demanda anda para trás."),
+     "No target: it is a return leg (e.g. HUB → SOC). No demand path goes backwards."),
     (["M08", "M23", "M46", "M53"],
-     "Sem meta: transferência entre duas estações do mesmo tipo. Nenhum caminho da demanda tem isso."),
-    (["M11", "M12", "M14", "M16", "M22"], "Sem meta: nenhum caminho da demanda tem este trecho direto."),
+     "No target: transfer between two stations of the same type. No demand path has this."),
+    (["M11", "M12", "M14", "M16", "M22"], "No target: no demand path has this direct leg."),
     (["M17", "M35", "M36", "M37", "M38", "M39", "M40", "M99"],
-     "Sem meta: nenhum caminho da demanda passa por aeroporto."),
-    (["M54", "M56", "M57", "M58", "M59", "M60", "M72"], "Sem meta: a Rodagem não calcula Pickup Point."),
-    (["M47", "M67"], "Sem meta: a Rodagem não calcula Mobile HUB."),
-    (["M64", "M65", "M66", "M69"], "Sem meta: na Rodagem a entrega sempre sai do HUB ou do XPT."),
-    (["Z"], "Linha de controle da By Step, não é etapa."),
+     "No target: no demand path goes through an airport."),
+    (["M54", "M56", "M57", "M58", "M59", "M60", "M72"], "No target: the run does not calculate Pickup Point."),
+    (["M47", "M67"], "No target: the run does not calculate Mobile HUB."),
+    (["M64", "M65", "M66", "M69"], "No target: in the run, delivery always leaves from the HUB or the XPT."),
+    (["Z"], "By Step control row, not a leg."),
 ]
-_JUNTA = {KPI["M01"]: "Junta M02 + M03 + M04 da By Step (a aba [T] 1.0 tem um número só).",
-          KPI["M05+M06"]: "Junta M05 + M06 da By Step (a aba [T] 3.1 tem um número só).",
-          KPI["M07"]: ("A Rodagem usa o LT*Share da [T] 2.0 (tempo diluído em todos os pedidos SPX); aqui ele "
-                       "fica aberto em Target LT × Target Share da própria aba: tempo e % dos pedidos que passam "
-                       "por dropoff (coluna pct_dropoff da aba raw_meta_by_step), como no real. O BWT da etapa "
-                       "não muda.")}
+_JUNTA = {KPI["M01"]: "Combines M02 + M03 + M04 of By Step (tab [T] 1.0 has a single number).",
+          KPI["M05+M06"]: "Combines M05 + M06 of By Step (tab [T] 3.1 has a single number).",
+          KPI["M07"]: ("The run uses LT*Share from [T] 2.0 (time spread over all SPX orders); here it is split "
+                       "into Target LT × Target Share from the same tab: time and % of orders that go through "
+                       "dropoff (column pct_dropoff in tab raw_by_step), as in actuals. The leg BWT does not "
+                       "change.")}
 
 
 def observacao(kpi, tem_meta):
@@ -94,7 +94,7 @@ def observacao(kpi, tem_meta):
     if tem_meta or kpi == TOTAL:
         return ""
     codigo = kpi.split(" ")[0]
-    return next((nota for codigos, nota in _SEM_META if codigo in codigos), "Sem meta: a Rodagem não calcula esta etapa.")
+    return next((nota for codigos, nota in _SEM_META if codigo in codigos), "No target: the run does not calculate this leg.")
 
 
 def ordem_by_step(kpi):
@@ -366,36 +366,36 @@ def leg_tipo(kpi):
 # Checks de estação em pedidos/dia: quem entra numa etapa tem de sair dela (como as linhas Check da By Step).
 # (etapa de referência para o grupo, regra, etapas do lado esquerdo, do lado direito; None = pedidos/dia do recorte)
 CHECAGENS_ESTACAO = [
-    ("M01", "APT + FBS = 100% dos pedidos", ["M01", "M05+M06"], None),
-    ("M05+M06", "FBS = LH saindo do FBS (para SOC ou LMH)", ["M05+M06"], ["M13", "M15", "M17"]),
-    ("M09", "Pickup→SOC + Pickup→FMH + Pickup→LMH = APT (todo pedido SPX é coletado)", ["M09", "M10", "M11"],
+    ("M01", "APT + FBS = 100% of orders", ["M01", "M05+M06"], None),
+    ("M05+M06", "FBS = LH leaving FBS (to SOC or LMH)", ["M05+M06"], ["M13", "M15", "M17"]),
+    ("M09", "Pickup→SOC + Pickup→FMH + Pickup→LMH = APT (every SPX order is picked up)", ["M09", "M10", "M11"],
      ["M01"]),
-    ("M18", "FMH recebido = Pickup→FMH", ["M18"], ["M10"]),
-    ("M19", "FMH saída = FMH recebido", ["M19"], ["M18"]),
-    ("M20", "LH saindo do FMH = FMH saída", ["M20", "M21", "M99a"], ["M19"]),
-    ("M25", "SOC1 saída = chegada no SOC1 (Pickup→SOC + LH FMH-SOC + LH FBS-SOC)", ["M25"], ["M09", "M20", "M13"]),
-    ("M28", "SOC2 saída = LH1 (chegada no SOC2)", ["M28"], ["M26"]),
-    ("M31", "SOC3+ saída = LH2 (chegada no SOC3+)", ["M31"], ["M29"]),
-    ("M32", "Saída dos SOCs = LH entre SOCs + LH SOC-LMH + LH SOC-XPT", ["M25", "M28", "M31"],
+    ("M18", "FMH received = Pickup→FMH", ["M18"], ["M10"]),
+    ("M19", "FMH departure = FMH received", ["M19"], ["M18"]),
+    ("M20", "LH leaving FMH = FMH departure", ["M20", "M21", "M99a"], ["M19"]),
+    ("M25", "SOC1 departure = arrival at SOC1 (Pickup→SOC + LH FMH-SOC + LH FBS-SOC)", ["M25"], ["M09", "M20", "M13"]),
+    ("M28", "SOC2 departure = LH1 (arrival at SOC2)", ["M28"], ["M26"]),
+    ("M31", "SOC3+ departure = LH2 (arrival at SOC3+)", ["M31"], ["M29"]),
+    ("M32", "SOC departures = LH between SOCs + LH SOC-LMH + LH SOC-XPT", ["M25", "M28", "M31"],
      ["M26", "M29", "M32", "M33"]),
-    ("M41", "LMH recebido = LH chegando no LMH (do SOC, FMH, FBS ou direto do Pickup)", ["M41"],
+    ("M41", "LMH received = LH arriving at LMH (from SOC, FMH, FBS or straight from Pickup)", ["M41"],
      ["M11", "M15", "M21", "M32", "M39"]),
-    ("M42", "LMH saída = LMH recebido", ["M42"], ["M41"]),
-    ("M43", "LMH saída = LH LMH-XPT + entrega do LMH", ["M42"], ["M43", "M62"]),
-    ("M48", "XPT recebido = LH chegando no XPT", ["M48"], ["M33", "M43", "M40"]),
-    ("M49", "XPT saída = XPT recebido", ["M49"], ["M48"]),
-    ("M63", "Entrega do XPT = XPT saída", ["M63"], ["M49"]),
-    ("M62", "Entrega do LMH + entrega do XPT = 100% dos pedidos", ["M62", "M63"], None),
+    ("M42", "LMH departure = LMH received", ["M42"], ["M41"]),
+    ("M43", "LMH departure = LH LMH-XPT + LMH delivery", ["M42"], ["M43", "M62"]),
+    ("M48", "XPT received = LH arriving at XPT", ["M48"], ["M33", "M43", "M40"]),
+    ("M49", "XPT departure = XPT received", ["M49"], ["M48"]),
+    ("M63", "XPT delivery = XPT departure", ["M63"], ["M49"]),
+    ("M62", "LMH delivery + XPT delivery = 100% of orders", ["M62", "M63"], None),
 ]
 CHECAGENS_SOC_XD = [   # só com a premissa [bwt] xd_com_recebido_embalado: o transbordo também é processado
-    ("M24", "SOC1 recebido→embalado = SOC1 saída (o transbordo também é processado)", ["M24"], ["M25"]),
-    ("M27", "SOC2 recebido→embalado = SOC2 saída (o transbordo também é processado)", ["M27"], ["M28"]),
-    ("M30", "SOC3+ recebido→embalado = SOC3+ saída (o transbordo também é processado)", ["M30"], ["M31"]),
+    ("M24", "SOC1 received→packed = SOC1 departure (transshipment is also processed)", ["M24"], ["M25"]),
+    ("M27", "SOC2 received→packed = SOC2 departure (transshipment is also processed)", ["M27"], ["M28"]),
+    ("M30", "SOC3+ received→packed = SOC3+ departure (transshipment is also processed)", ["M30"], ["M31"]),
 ]
-SEM_CHECAGEM_SOC_XD = ("SOC recebido→embalado (M24, M27, M30): o transbordo (XD) tem o tempo do próprio SOC "
-                       "(premissa [bwt] xd_com_recebido_embalado), então quem entra no SOC = quem sai.")
-SEM_CHECAGEM_SOC = ("SOC recebido→embalado (M24, M27, M30): sem check de entrada/saída, porque o transbordo (XD) "
-                    "passa sem ser processado e fica de fora dessas linhas.")
+SEM_CHECAGEM_SOC_XD = ("SOC received→packed (M24, M27, M30): transshipment (XD) gets the SOC's own time "
+                       "(assumption [bwt] xd_com_recebido_embalado), so in = out at the SOC.")
+SEM_CHECAGEM_SOC = ("SOC received→packed (M24, M27, M30): no in/out check, because transshipment (XD) "
+                    "passes through without being processed and is left out of these rows.")
 TOLERANCIA_CHECK = 1e-6   # relativa: |a − b| ≤ tolerância × MAX(1, |a|, |b|)
 
 
@@ -405,7 +405,7 @@ def confere(a, b, tol=TOLERANCIA_CHECK):
 
 
 # ---------- M07 Dropoff → Pickup: aberta em Target LT × Target Share da aba [T] 2.0 ----------
-FONTE_PREMISSA_DROPOFF = "premissa [by_step] pct_dropoff_padrao (aba [T] 2.0 sem Target Share)"
+FONTE_PREMISSA_DROPOFF = "assumption [by_step] pct_dropoff_padrao (tab [T] 2.0 has no Target Share)"
 _MES_COL = re.compile(r"^\d{4}-\d{2}-01$")
 
 

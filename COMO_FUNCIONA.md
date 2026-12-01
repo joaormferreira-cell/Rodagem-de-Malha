@@ -128,7 +128,7 @@ No Data Studio (Presto), rode e salve cada CSV em `dados_reais/` (se der tempo e
 1. `consultas/historico_1_by_step_realizado.sql` → `by_step_meses_antigos.csv` (abr–ago; o RODAR.bat junta no histórico).
 2. `consultas/historico_2_lh_real_por_rota.sql` → `lh_real_meses_antigos.csv` (abr–ago; o RODAR.bat junta no histórico).
 3. `consultas/historico_3_tempo_real_por_estacao.sql` → `tempo_real_estacoes.csv` (tempo real de cada SOC/FMH/HUB/XPT por mês desde jan/26: real × meta [T] e curva de ramp-up de SOC novo).
-4. (opcional, pede aprovação para baixar) `consultas/historico_4_caminhos_reais.sql` → `caminhos_reais.csv` (caminho real dos pedidos, abr–ago, amostra de 5%, caminhos pequenos somados em OUTROS: demanda real para o teste).
+4. `consultas/historico_4_etapas_por_estacao.sql` → `tempo_real_etapas.csv` (tempo real de cada estação nas etapas que antes usavam a média Brasil do By Step: coleta → recebido no FMH/SOC, chegou → recebido no HUB/XPT, saiu para entrega → 1ª tentativa e FBS pago → saída; jul/26 até ontem). No modo real × Targets, cada estação passa a usar o próprio tempo; etapa sem esse arquivo continua na média Brasil (AVISO na Check - Rodagem).
 
 ## Regras de apresentação da By Step
 - **M07 Dropoff to Pickup:** o BWT usa a 1ª linha da [T] 2.0 (LT*Share, tempo diluído em todos os pedidos SPX). Na meta By Step ela fica aberta em **Target LT × Target Share** da própria aba (linhas 2 e 3, `[by_step]` em premissas.toml): tempo e % dos pedidos que passam por dropoff (Big Seller + PUDO), como no real. O BWT não muda; a aba `raw_meta_by_step` mostra o % usado (`pct_dropoff`). Check de input: LT*Share = Target LT × Target Share.

@@ -19,9 +19,9 @@ from .tempo_viagem import tt_expressa
 
 COLUNAS_VIAGEM = [c for c, _, fonte in COMPONENTES if fonte.startswith("TTFinal da rota")]
 CODIGO = 1e7   # tempo falso de cada rota = CODIGO + nº da rota (o cálculo por km dá sempre bem menos que isso)
-FONTES_COM_FILA = ["Fila do próprio SOC", "Média dos SOCs (SOC sem fila própria)", "Fora de SOC (valor padrão)"]
-FORA_DE_SOC = "Destinos fora de SOC (valor padrão)"
-SEM_FILA_PROPRIA = ["Air LH", "Valor fixo"]   # tempo total fixo: a "viagem" é o tempo todo
+FONTES_COM_FILA = ["SOC's own queue", "SOC average (SOC with no own queue)", "Non-SOC (default value)"]
+FORA_DE_SOC = "Non-SOC destinations (default value)"
+SEM_FILA_PROPRIA = ["Air LH", "Fixed value"]   # tempo total fixo: a "viagem" é o tempo todo
 # 'Virar expressa': velocidade real das expressas oficiais por faixa de km (abaixo de 600 km não há expressa oficial)
 FAIXAS_EXPRESSA = [600, 900, 1200, 1600, 2000, 2500, np.inf]
 MIN_ROTAS_FAIXA = 10
@@ -82,14 +82,14 @@ def simular_malha(resultados, metas):
     r["fila_h"] = np.where(fixa, 0.0, _num(r["TT Queue and Unloading"]).fillna(0.0))
     pode_virar = ~expressa & ~fixa & (km >= p["dist_min_tt_km"])
     r["viagem_expressa_h"] = np.where(pode_virar, tt_expressa(km.fillna(0)), np.nan)
-    r["expressa"] = np.where(expressa, "Sim", "Não")
+    r["expressa"] = np.where(expressa, "Yes", "No")
     r["pedidos_dia"] = r["spx"] + r["fbs"]
     tabela_rotas = r.sort_values("pedidos_dia", ascending=False)[
         ["Route", "route_type", "Distance", "expressa", "fonte_tt", "pedidos_dia", "peso_spx", "peso_fbs",
          "viagem_h", "fila_h", "viagem_expressa_h"]].reset_index(drop=True)
 
     com_fila = r[r["fonte_fila"].isin(FONTES_COM_FILA)].copy()
-    com_fila["destino"] = np.where(com_fila["fonte_fila"] == "Fora de SOC (valor padrão)", FORA_DE_SOC,
+    com_fila["destino"] = np.where(com_fila["fonte_fila"] == "Non-SOC (default value)", FORA_DE_SOC,
                                    com_fila["Dest"])
     filas = com_fila.groupby("destino", as_index=False).agg(
         fonte_fila=("fonte_fila", "first"), rotas=("Route", "count"), peso_spx=("peso_spx", "sum"),
@@ -103,14 +103,14 @@ def simular_malha(resultados, metas):
 
 def _faixa(i):
     de, ate = FAIXAS_EXPRESSA[i], FAIXAS_EXPRESSA[i + 1]
-    fmt = lambda x: f"{x:,.0f}".replace(",", ".")
-    return f"mais de {fmt(de)} km" if np.isinf(ate) else f"{fmt(de)} a {fmt(ate)} km"
+    fmt = lambda x: f"{x:,.0f}"
+    return f"over {fmt(de)} km" if np.isinf(ate) else f"{fmt(de)} to {fmt(ate)} km"
 
 
 def velocidades_expressas(rotas_x_real):
     """Velocidade real (km/h) das rotas da planilha oficial de expressas, por faixa de km, no último mês com real.
     Só as faixas com pelo menos MIN_ROTAS_FAIXA rotas. Devolve (mês, {nº da faixa: km/h})."""
-    r = rotas_x_real[rotas_x_real["fonte_tempo"] == "Expressa oficial"]
+    r = rotas_x_real[rotas_x_real["fonte_tempo"] == "Official express"]
     km, h, pac = _num(r["km"]), _num(r["real_estrada_h"]), _num(r["real_pacotes"])
     ok = (km > 0) & (h > 0) & (pac > 0)
     if not ok.any():

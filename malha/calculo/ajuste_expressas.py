@@ -96,8 +96,8 @@ def aplicar_ajuste(rotas, lista, expressas_bruto, new_tt):
     rotas.loc[mudar, "LHExpress Ident."] = quer_expressa.to_numpy()
     rotas.loc[mudar, "TT with Express"] = tt
     rotas.loc[mudar, "TTFinal"] = fila.to_numpy() + np.nan_to_num(tt.astype(float))
-    rotas.loc[mudar, "fonte_tt"] = "Ajuste manual: " + pd.Series(
-        np.select([p1, p2, quer_expressa], ["expressa oficial", "New TT", "cálculo por km (expressa)"],
-                  "cálculo por km"), index=alvo.index)
+    rotas.loc[mudar, "fonte_tt"] = "Manual adjustment: " + pd.Series(
+        np.select([p1, p2, quer_expressa], ["official express", "New TT", "km formula (express)"],
+                  "km formula"), index=alvo.index)
     print(f"Ajuste de expressas: {mudar.sum()} rota(s) alterada(s): {sorted(alvo['Route'])[:15]}")
     return rotas, int(mudar.sum())

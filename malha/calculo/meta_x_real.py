@@ -52,7 +52,7 @@ def comparar(meta, realizado_bruto):
     modelados = set(KPI.values()) | {TOTAL}
     t["situacao"] = np.select(
         [~t["kpi"].isin(modelados), t["bwt_d_meta"].isna(), t["bwt_d_real"].isna()],
-        ["sem meta", "sem meta", "sem realizado"], "comparável")
+        ["no target", "no target", "no actual"], "comparable")
     colunas = CHAVE + ["kpi", "situacao", "meta_h", "real_h", "dif_h", "bwt_d_meta", "bwt_d_real",
                        "bwt_n_meta", "bwt_n_real"]
     return t[colunas].sort_values(CHAVE + ["kpi"]).reset_index(drop=True)

@@ -28,7 +28,8 @@ from malha.cenario import (aplicar_sazonalidade, ajustar_full, demanda_do_cenari
                            distribuir_sem_estado, fatores_sazonais, fixar_mes, gerar_excel, mapa_estados,
                            nivel_por_mes, sem_expressa_nova)
 from malha.checagens import checar_inputs  # noqa: E402
-from malha.pipeline import calcular, ler_inputs  # noqa: E402
+from malha.calculo.targets import congelar_depois_de  # noqa: E402
+from malha.pipeline import calcular, ler_inputs, modo_targets  # noqa: E402
 
 DADOS = RAIZ / "dados_reais"
 MES_BASE = "2026-11-01"                 # caminhos (malha) de hoje, metas [T] de hoje e corte das expressas
@@ -38,7 +39,7 @@ MES_REF_NIVEL = "2026-12-01"            # mês completo do forecast que correspo
 MES_PARCIAL = "2027-11-01"              # nov/27 vem pela metade no forecast: o nível usa out/27
 # % Full no recorte da Rodagem (SPX D2D + Full D2D), jan a nov/27: o da planilha BWT Targets do usuário, aba Target,
 # linhas Share BR>BR: Fulfillment D2D ÷ (SPX D2D + Fulfillment D2D) (decisão do usuário em 26/11/2026)
-FONTE_FULL = "planilha BWT Targets (aba Target, share BR>BR)"
+FONTE_FULL = "BWT Targets (Target tab, BR>BR share)"
 _SHARE_SPX = [80.02, 79.49, 78.95, 78.42, 77.89, 77.35, 76.82, 76.28, 75.75, 75.21, 74.68]   # SPX D2D, jan–nov/27
 _SHARE_FULL = [7.65, 8.16, 8.67, 9.18, 9.70, 10.21, 10.72, 11.23, 11.74, 12.25, 12.76]       # Fulfillment D2D
 PCT_FULL = {f"2027-{m:02d}-01": f / (s + f) for m, s, f in zip(range(1, 12), _SHARE_SPX, _SHARE_FULL)}
@@ -66,9 +67,16 @@ def arquivo_livre(arquivo):
     return arquivo
 
 
-def main():
+def main(sazonalidade=True, nome_saida="Rodagem 2027 sem melhorias.xlsx"):
+    """sazonalidade=False: nada se mexe como em 2026; os meses de 2027 só mudam pelo volume do forecast."""
     with redirect_stdout(io.StringIO()):
         e = ler_inputs(DADOS / "pronto")
+    # modo real × Targets: estações, fila e APT já seguem a Targets mês a mês (tendência e sazonalidade dela);
+    # a sazonalidade de 2026 não entra por cima. "Igual nov/26" = fator da Targets congelado em nov/26.
+    novo = modo_targets()
+    saz_2026 = sazonalidade and not novo
+    if novo and not sazonalidade:
+        e["targets"] = congelar_depois_de(e["targets"], MES_BASE)
     estado = mapa_estados(e["estacoes_estado"])
     meses = [f"{ANO}-{m:02d}-01" for m in MESES]
 
@@ -101,9 +109,10 @@ def main():
     resultados = calcular(e)
 
     # sazonalidade real de 2026 por etapa (mesmo mês ÷ nov/26)
-    fatores = fatores_sazonais(realizado_by_step(), MES_BASE, meses, ANO_REF)
     sem_saz = resultados["bwt_caminhos"]
-    resultados["bwt_caminhos"] = aplicar_sazonalidade(sem_saz, fatores)
+    fatores = fatores_sazonais(realizado_by_step(), MES_BASE, meses, ANO_REF) if saz_2026 else None
+    if saz_2026:
+        resultados["bwt_caminhos"] = aplicar_sazonalidade(sem_saz, fatores)
 
     def bwt_br(c):
         c = c[(pd.to_numeric(c["cb_flag"]) != 1)]
@@ -114,17 +123,29 @@ def main():
     bwt_sem = bwt_br(sem_saz)
     full = fc[fc["canal"] == "Fulfillment"].groupby("mes")["pedidos"].sum() / fc.groupby("mes")["pedidos"].sum()
     resumo = pd.DataFrame({"mes": meses, "pct_full": [full.get(m, 0.0) for m in meses],
-                           "fonte_full": [f"SPX: forecast S&OP · Full: {FONTE_FULL}" for _ in meses],
+                           "fonte_full": [f"SPX: S&OP forecast · Full: {FONTE_FULL}" for _ in meses],
                            "pedidos_dia": [nivel[m] for m in meses], "cobertura": [cobertura[m] for m in meses],
                            "bwt_sem_saz": [bwt_sem.get(m) for m in meses]})
-    descricao = (f"Target 2027 SEM melhoria na malha. Malha = caminhos de nov/26 (de hoje); volume = forecast S&OP "
-                 f"(carga {carga}) por canal × estado de origem × estado de destino; % Full = {FONTE_FULL}; metas [T], "
-                 f"APT, dropoff e fila = as de nov/26 (meta de hoje) em todos os meses; rotas e expressas = as de "
-                 f"nov/26 ({n_fora} linhas de expressa que começam depois ficaram fora). Sazonalidade: as horas de cada "
-                 f"step × fator da etapa no mês = realizado de 2026 sem a tendência de melhoria do ano (aba "
-                 f"Sazonalidade 2026). "
+    if not saz_2026:
+        resumo = resumo.drop(columns="bwt_sem_saz")
+    if novo:
+        texto_saz = ("Station times, SOC queue and APT = actual of the base month × BWT Targets factor of each month "
+                     "(the Targets trend and seasonality are already in the numbers; no 2026 seasonality on top)."
+                     if sazonalidade else
+                     "Station times, SOC queue and APT frozen at Nov/26 (BWT Targets factor of Nov/26 in every month): "
+                     "the BWT only changes with volume (weight of each path and % Full).")
+        tempos = "station times = actual × BWT Targets (tabs Run vs BWT Targets and Target Factors)"
+    else:
+        texto_saz = ("Seasonality: the hours of each step × the leg factor of the month = 2026 actual without the "
+                     "improvement trend of the year (Seasonality 2026 tab)." if sazonalidade else
+                     "NO seasonality: Nov/26 times stay the same in every month; the BWT only changes with volume "
+                     "(weight of each path and % Full).")
+        tempos = "area targets [T], APT, dropoff and queue = Nov/26 (today's target) in every month"
+    descricao = (f"2027 target with NO network improvement. Network = Nov/26 paths (today); volume = S&OP forecast "
+                 f"(load {carga}) by channel x origin state x destination state; % Full = {FONTE_FULL}; {tempos}; "
+                 f"routes and express = Nov/26 ({n_fora} express rows that start later were left out). {texto_saz} "
                  f"{texto_sem_estado}")
-    arquivo = arquivo_livre(RAIZ / "saida" / "Rodagem 2027 sem melhorias.xlsx")
+    arquivo = arquivo_livre(RAIZ / "saida" / nome_saida)
     arquivo, tabela = gerar_excel(resultados, arquivo, resumo, descricao, fatores)
     print("\n" + tabela.assign(mes=tabela["mes"].str[:7]).round(3).to_string(index=False))
     print(f"\nExcel: {arquivo}")

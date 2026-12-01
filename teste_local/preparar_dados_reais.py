@@ -14,6 +14,8 @@ Monta a pasta de dados reais no mesmo formato de dados_exemplo, a partir de:
   dados_reais/initiatives.csv              (opcional: aba Nov26-27 da planilha Initiatives BWT, baixada como CSV)
   dados_reais/tempo_real_estacoes*.csv     (opcional: resultado de consultas/historico_3_tempo_real_por_estacao.sql;
                                             idade dos SOCs para a curva de SOC novo)
+  dados_reais/tempo_real_etapas*.csv       (opcional: resultado de consultas/historico_4_etapas_por_estacao.sql;
+                                            coleta, chegada no HUB/XPT, entrega e FBS por estação)
 Saída: dados_reais/pronto/  → usar com  python -m malha rodar --dados dados_reais/pronto
 
 Uso: python teste_local/preparar_dados_reais.py
@@ -102,6 +104,12 @@ def main():
         juntos = pd.concat([pd.read_csv(p, dtype=str, keep_default_na=False, encoding="utf-8-sig") for p in partes])
         juntos.drop_duplicates(["estacao", "tipo", "mes"], keep="last").to_csv(
             DESTINO / "tempo_real" / "estacoes.csv", index=False)
+    partes = sorted(ORIGEM.glob("tempo_real_etapas*.csv"))
+    if partes:   # opcional: tempo real por etapa e estação (um arquivo só ou em partes _1, _2...)
+        (DESTINO / "tempo_real").mkdir(exist_ok=True)
+        juntos = pd.concat([pd.read_csv(p, dtype=str, keep_default_na=False, encoding="utf-8-sig") for p in partes])
+        juntos.drop_duplicates(["estacao", "etapa", "mes"], keep="last").to_csv(
+            DESTINO / "tempo_real" / "etapas.csv", index=False)
 
     print(f"Pronto: {DESTINO}")
     print(f"  demanda: {len(demanda)} linhas | meses: {sorted(demanda['period_start'].unique())}")

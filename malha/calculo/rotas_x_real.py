@@ -52,8 +52,8 @@ def preparar_real(bruto):
 def _situacao(dif):
     return np.select(
         [dif.isna(), dif.abs() <= FAIXA_OK, dif > FAIXA_ALERTA, dif > FAIXA_OK, dif < -FAIXA_ALERTA],
-        ["", "ok (até 2h)", "real acima da meta (+4h)", "real acima da meta (2 a 4h)", "meta folgada (real 4h+ abaixo)"],
-        "meta folgada (real 2 a 4h abaixo)")
+        ["", "ok (up to 2h)", "actual above target (+4h)", "actual above target (2 to 4h)", "loose target (actual 4h+ below)"],
+        "loose target (actual 2 to 4h below)")
 
 
 def comparar_rotas(rotas, real_bruto):
@@ -80,9 +80,9 @@ def comparar_rotas(rotas, real_bruto):
     t["dif_estrada_h"] = t["real_estrada_h"] - t["meta_viagem_h"]
     t["dif_fila_h"] = t["real_fila_h"] - t["meta_fila_h"].fillna(0)
     t["situacao"] = _situacao(t["dif_total_h"])
-    t.loc[t["_merge"] == "left_only", "situacao"] = "sem real (rota não rodou ou poucos pacotes)"
-    t.loc[so_real, "situacao"] = "só no real (rota fora da malha planejada)"
-    t.loc[repetida, "situacao"] = "real contado na rota de mesmo código com/sem sufixo (-X)"
+    t.loc[t["_merge"] == "left_only", "situacao"] = "no actual (route did not run or few parcels)"
+    t.loc[so_real, "situacao"] = "actual only (route outside the planned network)"
+    t.loc[repetida, "situacao"] = "actual counted on the route with the same code with/without suffix (-X)"
     t["ordem"] = np.where(so_real, 1, 0)
     t = t.sort_values(["mes", "ordem", "pedidos_dia_meta", "real_pacotes"], ascending=[True, True, False, False])
     colunas = ["mes", "rota", "tipo", "situacao", "pedidos_dia_meta", "real_pacotes", "km", "fonte_tempo", "fonte_fila",

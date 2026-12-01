@@ -26,15 +26,15 @@ ROTA = "BR - BR"
 CANAIS = ["SPX D2D", "SPX Fulfillment"]
 RELEVANTE = 0.3   # horas no BWT: abaixo disso (para mais ou para menos) a etapa está "perto da meta"
 TOP = 20
-SEM_META = "Etapas da By Step sem meta (volta, avião, Pickup Point, Mobile HUB...)"
-_NOTA_XD = ("Meta em horas recalculada contando também os SOCs cross-dock (meta 0h), como a By Step conta. "
-            "Por isso difere da aba By Step por canal; o peso no BWT é o mesmo.")
+SEM_META = "By Step legs with no target (returns, air, Pickup Point, Mobile HUB...)"
+_NOTA_XD = ("Target in hours recalculated counting cross-dock SOCs too (target 0h), as By Step does. "
+            "That is why it differs from the By Step BR tab; the weight in BWT is the same.")
 _NOTAS = {
-    KPI["M05+M06"]: ("A meta ([T] 3.1, cerca de 16h) parece cobrir só pago → recebido no FBS (M05). "
-                     "Recebido → saída (M06, cerca de 12h no real) fica sem meta. Confirmar com o dono da [T] 3.1 "
-                     "antes de tratar como problema da operação."),
-    KPI["M07"]: ("Meta = Target LT para o Target Share dos pedidos (aba [T] 2.0). A diferença de % de pedidos mostra "
-                 "se passa mais ou menos pedido por dropoff do que o target."),
+    KPI["M05+M06"]: ("The target ([T] 3.1, about 16h) seems to cover only paid → received at FBS (M05). "
+                     "Received → departure (M06, about 12h in actual) has no target. Confirm with the owner of [T] 3.1 "
+                     "before treating it as an operations issue."),
+    KPI["M07"]: ("Target = Target LT for the Target Share of orders (tab [T] 2.0). The difference in % of orders "
+                 "shows whether more or fewer orders go through dropoff than the target."),
     KPI["M24"]: _NOTA_XD, KPI["M27"]: _NOTA_XD, KPI["M30"]: _NOTA_XD,
 }
 # % de pedidos da meta que não dá para comparar direto com a By Step (o peso no BWT não muda, só a abertura):
@@ -68,11 +68,11 @@ def _pesos(base, mes, canal):
 
 def _leitura(total, tempo, pedidos):
     if total > RELEVANTE:
-        return ("Real acima da meta: a etapa demora mais do que a meta." if tempo >= pedidos else
-                "Real acima da meta: passam mais pedidos por esta etapa do que a malha prevê.")
+        return ("Actual above target: the leg takes longer than the target." if tempo >= pedidos else
+                "Actual above target: more orders go through this leg than the network plans.")
     if total < -RELEVANTE:
-        return "Real já abaixo da meta (folga)."
-    return "Perto da meta."
+        return "Actual already below target (slack)."
+    return "Close to target."
 
 
 def meses_da_ponte(by_step_meta, real):
@@ -92,11 +92,11 @@ def ponte_etapas(by_step_meta, realizado_bruto, ultimo_dia=None):
     comparacoes = []
     if mes_meta in set(real["attempt_month"]):
         dia = (ultimo_dia or {}).get(mes_meta)
-        ate = f" até {pd.Timestamp(dia):%d/%m}" if dia else ""
-        comparacoes.append((mes_meta, f"{m}{ate}", f"Real {m}{ate} (mês em andamento) × Meta {m}"))
+        ate = f" until {pd.Timestamp(dia):%d/%m}" if dia else ""
+        comparacoes.append((mes_meta, f"{m}{ate}", f"Actual {m}{ate} (month in progress) × Target {m}"))
     if mes_fechado is not None:
         r = _rotulo(mes_fechado)
-        comparacoes.append((mes_fechado, r, f"Real {r} (último mês fechado) × Meta {m}"))
+        comparacoes.append((mes_fechado, r, f"Actual {r} (last closed month) × Target {m}"))
     linhas = []
     for mes_real, r, comparacao in comparacoes:
         linhas += _ponte(meta, real, mes_meta, mes_real, m, r, comparacao)
@@ -104,7 +104,7 @@ def ponte_etapas(by_step_meta, realizado_bruto, ultimo_dia=None):
 
 
 def _ponte(meta, real, mes_meta, mes_real, m, r, comparacao):
-    col_real, col_meta = "Real (h)", "Meta (h)"
+    col_real, col_meta = "Actual (h)", "Target (h)"
     linhas = []
     for canal in CANAIS:
         em, total_meta = _pesos(meta, mes_meta, canal)
@@ -120,15 +120,15 @@ def _ponte(meta, real, mes_meta, mes_real, m, r, comparacao):
         com_meta = t.index.isin(em.index)
 
         def linha(etapa, real_h, meta_h, share_r, share_m, reduzir, tempo, pedidos, leitura, obs=""):
-            return {"comparação": comparacao, "canal": canal, "etapa (KPI By Step)": etapa, col_real: real_h,
-                    col_meta: meta_h, "% pedidos real": share_r, "% pedidos meta": share_m, "horas a mais no BWT (h)": reduzir,
-                    "porque demorou mais (h)": tempo, "porque passaram mais pedidos (h)": pedidos,
-                    "leitura": leitura, "observação": obs}
+            return {"comparison": comparacao, "channel": canal, "leg (By Step KPI)": etapa, col_real: real_h,
+                    col_meta: meta_h, "% of orders (actual)": share_r, "% of orders (target)": share_m, "gap in BWT (h)": reduzir,
+                    "gap from longer time (h)": tempo, "gap from more orders (h)": pedidos,
+                    "reading": leitura, "note": obs}
 
         dif = total_real - total_meta
         linhas.append(linha("BWT total", total_real, total_meta, np.nan, np.nan, dif, np.nan, np.nan,
-                            f"Para chegar na meta de {m}, o BWT precisa cair {dif:.1f}h em relação ao real de {r}."
-                            if dif > 0 else f"O real de {r} já está abaixo da meta de {m}."))
+                            f"To reach the {m} target, BWT must drop {dif:.1f}h from the {r} actual."
+                            if dif > 0 else f"The {r} actual is already below the {m} target."))
         for kpi, e in t[com_meta].sort_values("reduzir", ascending=False).iterrows():
             linhas.append(linha(kpi, e["horas_real"], e["horas_meta"], 100 * sr[kpi], 100 * sm[kpi], e["reduzir"],
                                 e["tempo"], e["pedidos"], _leitura(e["reduzir"], e["tempo"], e["pedidos"]),
@@ -136,11 +136,11 @@ def _ponte(meta, real, mes_meta, mes_real, m, r, comparacao):
         fora = t[~com_meta]
         if len(fora):
             linhas.append(linha(SEM_META, np.nan, np.nan, np.nan, np.nan, fora["reduzir"].sum(), np.nan, np.nan,
-                                "Sem meta: tempo que a malha não prevê. Lista na aba By Step por canal."))
+                                "No target: time the network does not plan. List in the By Step BR tab."))
         resto = dif - t["reduzir"].sum()
         if abs(resto) >= 0.05:
-            linhas.append(linha("Resto (pedidos que não fecham por etapa)", np.nan, np.nan, np.nan, np.nan, resto,
-                                np.nan, np.nan, "Diferença entre o total e a soma das etapas."))
+            linhas.append(linha("Remainder (orders that do not close by leg)", np.nan, np.nan, np.nan, np.nan, resto,
+                                np.nan, np.nan, "Difference between the total and the sum of the legs."))
     return linhas
 
 
@@ -162,25 +162,25 @@ def onde_atacar(rotas_x_real, realizado_bruto, top=TOP):
     rotulo = _rotulo(mes)
 
     e = t[t["real_estrada_h"].notna() & t["meta_viagem_h"].notna()]
-    estrada = pd.DataFrame({"o que": "Rota: tempo de estrada (saiu → chegou)", "onde": e["rota"],
+    estrada = pd.DataFrame({"what": "Route: road time (departed → arrived)", "where": e["rota"],
                             "pacotes": e["real_pacotes"], "meta": e["meta_viagem_h"], "real": e["real_estrada_h"],
-                            "de onde vem a meta": e["fonte_tempo"]})
+                            "target source": e["fonte_tempo"]})
 
     f = t[t["real_fila_h"].notna() & t["rota"].str.split(">").str[1].str.startswith("SOC")].copy()
     f["soc"] = f["rota"].str.split(">").str[1]
     f["meta_x"], f["real_x"] = f["meta_fila_h"].fillna(0) * f["real_pacotes"], f["real_fila_h"] * f["real_pacotes"]
     g = f.groupby("soc").agg(pacotes=("real_pacotes", "sum"), meta_x=("meta_x", "sum"), real_x=("real_x", "sum"),
                              fonte=("fonte_fila", lambda s: s.mode().iat[0] if len(s.mode()) else ""))
-    fila = pd.DataFrame({"o que": "SOC: fila de recebimento (chegou → recebido)", "onde": g.index,
+    fila = pd.DataFrame({"what": "SOC: receiving queue (arrived → received)", "where": g.index,
                          "pacotes": g["pacotes"], "meta": g["meta_x"] / g["pacotes"], "real": g["real_x"] / g["pacotes"],
-                         "de onde vem a meta": g["fonte"]})
+                         "target source": g["fonte"]})
 
     a = pd.concat([estrada, fila], ignore_index=True)
     a["acima"] = a["real"] - a["meta"]
     a["efeito"] = a["acima"] * a["pacotes"] / pedidos
     a["pedidos"] = pedidos   # divisor do efeito: pedidos/dia do Brasil no mês (By Step realizado)
     a = a[a["efeito"] > 0].sort_values("efeito", ascending=False).head(top)
-    a.insert(0, "posição", range(1, len(a) + 1))
-    return a.rename(columns={"pacotes": f"pacotes em {rotulo}", "meta": "meta da Rodagem (h)", "real": f"real {rotulo} (h)",
-                             "acima": "acima da meta (h)", "efeito": "efeito no BWT Brasil (h)",
-                             "pedidos": f"pedidos Brasil em {rotulo} (By Step)"}).reset_index(drop=True)
+    a.insert(0, "rank", range(1, len(a) + 1))
+    return a.rename(columns={"pacotes": f"parcels in {rotulo}", "meta": "Run target (h)", "real": f"actual {rotulo} (h)",
+                             "acima": "above target (h)", "efeito": "effect on Brazil BWT (h)",
+                             "pedidos": f"Brazil orders in {rotulo} (By Step)"}).reset_index(drop=True)

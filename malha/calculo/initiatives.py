@@ -21,10 +21,10 @@ ROTA = "BR - BR"
 D2D, FBS = "SPX D2D", "SPX Fulfillment"
 DIFERENCA_DEFINICAO = 1.0   # horas: real da Initiatives × real da By Step acima disso = etapa cortada diferente
 
-_NOTA_M07 = ("Meta da Rodagem aberta em Target LT × Target Share da aba [T] 2.0 (só os pedidos de dropoff), como "
-             "a Initiatives e o realizado. O peso no BWT é o mesmo do LT*Share.")
-_NOTA_LMH = ("A Initiatives corta em 'LH transported'; a By Step, em 'arrived'. "
-             "Somando LH SOC-LMH + chegada no LMH, as duas ficam parecidas.")
+_NOTA_M07 = ("Run target split into Target LT × Target Share of tab [T] 2.0 (dropoff orders only), like "
+             "Initiatives and the actual. The weight in BWT is the same as LT*Share.")
+_NOTA_LMH = ("Initiatives cuts at 'LH transported'; By Step, at 'arrived'. "
+             "Adding LH SOC-LMH + arrival at LMH, the two are similar.")
 
 # etapa na Initiatives (coluna Status) → KPIs da By Step que ela junta, observação fixa
 DE_PARA = [
@@ -53,7 +53,7 @@ DE_PARA = [
     ("XPT Delivering to 1st", ["M63"], ""),
 ]
 TOTAIS = [("(-) SPX D2D", D2D, "BWT total SPX D2D"), ("(-) Fulfillment D2D", FBS, "BWT total Fulfillment")]
-_MESES_PT = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+_MESES_PT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
 def _limpo(texto):
@@ -138,17 +138,17 @@ def tres_visoes(by_step_meta, grade_initiatives, realizado_bruto=None):
         ini_ant = i["horas"].get(ant, np.nan)
         obs = [nota] if nota else []
         if abs(ini_ant - real_ant) > DIFERENCA_DEFINICAO:
-            obs.append(f"Etapa medida diferente nas duas planilhas: real de {a} = {ini_ant:.1f}h na Initiatives "
-                       f"× {real_ant:.1f}h na By Step.")
+            obs.append(f"Leg measured differently in the two sheets: {a} actual = {ini_ant:.1f}h in Initiatives "
+                       f"× {real_ant:.1f}h in By Step.")
         linhas.append({
-            "etapa (Initiatives)": nome, "KPI By Step": "TOTAL" if kpis == [TOTAL] else " + ".join(kpis),
-            "canal": canal,
-            f"Meta Rodagem {m}": rod_h, f"Meta Initiatives {m}": ini_h, f"Real By Step {m}": real_h,
-            f"Real By Step {a}": real_ant, f"Real Initiatives {a}": ini_ant,
-            "Rodagem − Initiatives": rod_h - ini_h, f"Real {m} − Rodagem": real_h - rod_h,
+            "leg (Initiatives)": nome, "By Step KPI": "TOTAL" if kpis == [TOTAL] else " + ".join(kpis),
+            "channel": canal,
+            f"Run target {m}": rod_h, f"Initiatives target {m}": ini_h, f"Actual By Step {m}": real_h,
+            f"Actual By Step {a}": real_ant, f"Actual Initiatives {a}": ini_ant,
+            "Run − Initiatives": rod_h - ini_h, f"Actual {m} − Run": real_h - rod_h,
             # % dos pedidos do canal que passam pela etapa (no total não se aplica)
-            "% pedidos Rodagem": np.nan if kpis == [TOTAL] else 100 * rod_share,
-            "% pedidos Initiatives": np.nan if kpis == [TOTAL] else 100 * i["share"].get(mes, np.nan),
-            "observação": " ".join(obs),
+            "% of orders (Run)": np.nan if kpis == [TOTAL] else 100 * rod_share,
+            "% of orders (Initiatives)": np.nan if kpis == [TOTAL] else 100 * i["share"].get(mes, np.nan),
+            "note": " ".join(obs),
         })
     return pd.DataFrame(linhas)

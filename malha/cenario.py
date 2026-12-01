@@ -92,9 +92,9 @@ def distribuir_sem_estado(forecast, diagnostico, estado):
             for ed, pd_ in destinos.items():
                 linhas.append({**r, "estado_origem": eo, "estado_destino": ed, "pedidos": r["pedidos"] * po * pd_})
     novo = pd.DataFrame(linhas)
-    texto = (f"Estações sem estado: destino → {len(dist_dest)} estados pelo código (fica {fica:.0%} do volume; "
-             f"o resto é destino 3PL ou estação sem estado conhecido); origem → {sum(len(v) for v in dist_orig.values())} "
-             "estados.")
+    texto = (f"Stations with no state: destination → {len(dist_dest)} states by station code ({fica:.0%} of the "
+             "volume stays; the rest is a 3PL destination or a station with no known state); origin → "
+             f"{sum(len(v) for v in dist_orig.values())} states.")
     return novo.groupby(["mes"] + CHAVE, as_index=False)["pedidos"].sum(), texto
 
 
@@ -232,9 +232,9 @@ def gerar_excel(resultados, arquivo, resumo, descricao, fatores=None):
                    "com_dado": True, "fora_da_soma": col in FULL}
                   for col, leg, tipo, status in ETAPAS_ANTIGAS]
         abas.append(AbaByStep(
-            f"By Step antigo {rotulo.split()[0]} 2027",
-            f"Target 2027 sem melhoria na malha · By Step antiga (steps bwt_*) · SPX D2D + FF D2D · {rotulo} · sem CB. "
-            f"Tudo em fórmula sobre a aba {raw.nome}.",
+            f"Legacy Steps {rotulo.split()[0]} 2027",
+            f"2027 target with no network improvement · legacy By Step (bwt_* steps) · SPX D2D + FF D2D · {rotulo} · "
+            f"excl. CB. All formulas on the {raw.nome} tab.",
             ["Step", "Leg", "Type", "Status", "UOM"], [44, 16, 11, 46, 7], linhas, dados, CHECAGENS_ANTIGAS,
             SEM_CHECAGEM_ANTIGA, raw, campos, rota, "total_antiga"))
     por_nome = {a.nome: a for a in abas}
@@ -255,20 +255,20 @@ def gerar_excel(resultados, arquivo, resumo, descricao, fatores=None):
                 f"{r.rng('step', True)},{{P:total_antiga}}")
         return f'=IFERROR(SUMIFS({r.rng("horas", True)},{crit})/SUMIFS({r.rng("pedidos", True)},{crit}),"")'
 
-    tabela = Tabela("Resumo 2027", d, [
-        Coluna("Mês", "mes", "input", data=True, fmt="mmm/yy", check=None, largura=10),
-        Coluna("% Full no volume", "pct_full", fmt="0.0%", largura=12),
-        Coluna("De onde vem o volume", "fonte_full", "texto", largura=58),
-        Coluna("Pedidos/dia (SPX + Full, sem CB)", "pedidos_dia", fmt="#,##0", largura=16),
-        Coluna("% do forecast com caminho hoje", "cobertura", fmt="0.0%", largura=14),
-        *([Coluna("BWT BR sem sazonalidade (h)", "bwt_sem_saz", fmt="#,##0.00", largura=14, separador=True)]
+    tabela = Tabela("Summary 2027", d, [
+        Coluna("Month", "mes", "input", data=True, fmt="mmm/yy", check=None, largura=10),
+        Coluna("% Full in the volume", "pct_full", fmt="0.0%", largura=12),
+        Coluna("Where the volume comes from", "fonte_full", "texto", largura=58),
+        Coluna("Orders/day (SPX + Full, excl. CB)", "pedidos_dia", fmt="#,##0", largura=16),
+        Coluna("% of the forecast with a path today", "cobertura", fmt="0.0%", largura=14),
+        *([Coluna("BWT BR without seasonality (h)", "bwt_sem_saz", fmt="#,##0.00", largura=14, separador=True)]
           if "bwt_sem_saz" in d.columns else []),
         Coluna("BWT BR > BR (h)", "bwt_br", "formula", formula=bwt_fx("rota_br"), fmt="#,##0.00", largura=13,
                separador=True),
         Coluna("BWT SPM > SPM (h)", "bwt_spm", "formula", formula=bwt_fx("rota_spm"), fmt="#,##0.00", largura=13),
-    ], descricao, f"Source: Rodagem de Malha 2.0 (cenário; script teste_local/cenario_2027_sem_melhorias.py). BWT = "
-                  f"SUMIFS na aba {raw.nome}, igual à linha de total das abas By Step antigo.",
-       congelar=1, o_que_confere="Sem erro e sem número negativo")
+    ], descricao, f"Source: Rodagem de Malha 2.0 (scenario; script teste_local/cenario_2027_sem_melhorias.py). BWT = "
+                  f"SUMIFS on the {raw.nome} tab, same as the total row of the Legacy Steps tabs.",
+       congelar=1, o_que_confere="No errors and no negative numbers")
 
     saz = None
     if fatores is not None:   # fator de sazonalidade por etapa × mês (input da conta)
@@ -277,29 +277,37 @@ def gerar_excel(resultados, arquivo, resumo, descricao, fatores=None):
         meses_f = list(w.columns)
         w.columns = [f"f{i}" for i in range(len(meses_f))]
         w.insert(0, "etapa", [KPI.get(c, c) for c in w.index])
-        saz = Tabela("Sazonalidade 2026", w.reset_index(drop=True), [
-            Coluna("Etapa da By Step", "etapa", "texto", largura=46),
+        saz = Tabela("Seasonality 2026", w.reset_index(drop=True), [
+            Coluna("By Step leg", "etapa", "texto", largura=46),
             *[Coluna(m[:7], f"f{i}", fmt="0.000", largura=9, titulo_data=m, separador=(i == 0))
               for i, m in enumerate(meses_f)],
-        ], "Fator de sazonalidade de cada etapa, SEM a melhoria que aconteceu ao longo de 2026: para cada etapa, uma "
-           "linha reta passa pelos tempos médios reais de jan a nov/26 (a tendência de melhoria; linha robusta: mediana "
-           "das inclinações, para um mês fora da curva como janeiro não entortar); a sazonalidade do "
-           "mês é real ÷ linha, e o fator = sazonalidade do mês ÷ sazonalidade de nov/26 (By Step realizado, SPX "
-           "D2D + Fulfillment, BR - BR). As horas de cada step do cenário são multiplicadas por esse fator. Sem "
-           "realizado no mês: 1,000. Limitado entre 0,5 e 2,0.",
-           "Source: By Step realizado (dados_reais/by_step_realizado.csv + by_step_meses_antigos*.csv)",
-           congelar=1, o_que_confere="Sem erro e sem número negativo")
+        ], "Seasonality factor of each leg, WITHOUT the improvement that happened during 2026: for each leg, a "
+           "straight line is fitted to the average actual times from Jan to Nov/26 (the improvement trend; robust "
+           "line: median of the slopes, so an outlier month such as January does not bend it); the seasonality of "
+           "the month is actual ÷ line, and the factor = seasonality of the month ÷ seasonality of Nov/26 (By Step "
+           "actual, SPX D2D + Fulfillment, BR - BR). The hours of each step of the scenario are multiplied by this "
+           "factor. No actual in the month: 1.000. Limited to between 0.5 and 2.0.",
+           "Source: By Step actual (dados_reais/by_step_realizado.csv + by_step_meses_antigos*.csv)",
+           congelar=1, o_que_confere="No errors and no negative numbers")
+    extras = []   # modo real × Targets: comparação com a Targets e fatores do mês (mesmas abas da rodagem)
+    if resultados.get("rodagem_x_targets") is not None:
+        from .excel_targets import abas_targets
+        t = abas_targets(resultados)
+        extras = [t["rodagem_x_targets"], t["fatores_targets"]]
     linhas_check = [(tabela.nome, tabela.n_falso == 0, tabela.o_que_confere)]
+    linhas_check += [(x.nome, x.n_falso == 0, x.o_que_confere) for x in extras]
     if saz is not None:
         linhas_check.append((saz.nome, saz.n_falso == 0, saz.o_que_confere))
     linhas_check += [(a.nome, a.n_falso == 0, a.o_que_confere) for a in abas]
-    linhas_check += [(ABA_PREMISSAS, True, "Todas as premissas preenchidas"), (raw.nome, raw.n_falso == 0,
+    linhas_check += [(ABA_PREMISSAS, True, "All assumptions filled in"), (raw.nome, raw.n_falso == 0,
                                                                               raw.o_que_confere)]
     mestre = sum(not ok for _, ok, _ in linhas_check)
     with pd.ExcelWriter(arquivo, engine="xlsxwriter") as xl:
         livro = xl.book
         f = Formatos(livro)
         tabela.escrever(livro, f, mestre)
+        for x in extras:
+            x.escrever(livro, f, mestre)
         for a in abas:
             escrever_aba(livro, a, abas, f, mestre)
         if saz is not None:

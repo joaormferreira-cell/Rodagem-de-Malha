@@ -19,10 +19,11 @@ from .calculo.by_step import (ETAPAS_BY_STEP, KPI, TOLERANCIA_CHECK, TOTAL, chec
                               confere, dados_bwt_por_etapa, leg_tipo, observacao, ordem_by_step)
 from .calculo.by_step_antiga import (CHECAGENS_ANTIGAS, ETAPAS_ANTIGAS, FULL, NOTA_FULL, NOTA_NAO_TRANSBORDO,
                                      SEM_CHECAGEM_ANTIGA, dados_by_step_antiga)
-from .excel_padrao import (ABA, COR, L_CHECK, VALOR_PREMISSA, Coluna, Tabela, cel, data_excel, faixa,
+from .excel_padrao import (ABA, COR, L_CHECK, OPCOES_CANAL, VALOR_PREMISSA, Coluna, Tabela, cel, data_excel, faixa,
                            realcar_falso, ref_premissa, topo)
 
 L_FAIXA, L_MES, L_CAB, L_SOMA, L_DIAS, L_CAMINHOS, L_ETAPA0 = 3, 4, 5, 6, 7, 8, 9
+L_SELETOR, C_SELETOR = L_FAIXA, 2   # seletor de canal das abas By Step BR/SPM: rótulo em B4, lista em C4
 _EXCEL_DIA0 = datetime(1899, 12, 30)
 RAW_META, RAW_ANTIGA = ABA["raw_meta"], ABA["raw_antiga"]
 
@@ -43,16 +44,16 @@ def tabela_raw_meta(meta):
         Coluna("kpi", "kpi", "texto", largura=42),
         Coluna("bwt_n", "bwt_n", fmt="#,##0", largura=16),
         Coluna("bwt_d", "bwt_d", fmt="#,##0", largura=14),
-        Coluna("media_h", "media_h", "formula", formula='=IF(N({bwt_d})=0,"",{bwt_n}/{bwt_d})',
+        Coluna("avg_h", "media_h", "formula", formula='=IF(N({bwt_d})=0,"",{bwt_n}/{bwt_d})',
                py=lambda r: r["bwt_n"] / r["bwt_d"] if r["bwt_d"] else None, fmt="#,##0.00"),
         *([Coluna("pct_dropoff", "pct_dropoff", fmt="0.0%", largura=12),
-           Coluna("fonte_pct_dropoff", "fonte_pct_dropoff", "texto", largura=34)] if extra else []),
-    ], "Meta da Rodagem no formato da By Step: bwt_n = horas × pedidos/dia, bwt_d = pedidos/dia, media_h = bwt_n ÷ "
-       f"bwt_d, por mês × canal × rota macro × etapa. Base das abas {ABA['bs_br']}, {ABA['bs_spm']} e {ABA['bs_canal']}. "
-       "M07 Dropoff to Pickup (SPX D2D): bwt_d = pedidos SPX × pct_dropoff (Target Share da aba [T] 2.0: só quem "
-       "passa por dropoff, como na By Step); bwt_n não muda, então o BWT da etapa é o mesmo.",
-       "Source: Rodagem de Malha 2.0 (meta_by_step, calculado a partir dos caminhos da demanda S&OP)",
-       COR["aba_input"], congelar=4, o_que_confere="Sem erro e sem número negativo em nenhuma coluna")
+           Coluna("pct_dropoff_source", "fonte_pct_dropoff", "texto", largura=34)] if extra else []),
+    ], "Run target in By Step format: bwt_n = hours × orders/day, bwt_d = orders/day, avg_h = bwt_n ÷ bwt_d, by "
+       f"month × channel × macro route × leg. Feeds tabs {ABA['bs_br']} and {ABA['bs_spm']} (Channel selector). "
+       "M07 Dropoff to Pickup (SPX D2D): bwt_d = SPX orders × pct_dropoff (Target Share from tab [T] 2.0: only "
+       "orders that go through dropoff, as in By Step); bwt_n does not change, so the leg BWT is the same.",
+       "Source: Rodagem de Malha 2.0 (meta_by_step, calculated from the S&OP demand paths)",
+       COR["aba_input"], congelar=4, o_que_confere="No errors and no negative numbers in any column")
 
 
 def tabela_raw_antiga(caminhos):
@@ -67,17 +68,17 @@ def tabela_raw_antiga(caminhos):
                            "pedidos": d["total_pedidos"][mes], "horas": d["total_horas"][mes]})
     df = pd.DataFrame(linhas, columns=["mes", "recorte", "step", "pedidos", "horas"])
     return Tabela(RAW_ANTIGA, df, [
-        Coluna("mes", "mes", "input", data=True, largura=12, check=None),
-        Coluna("recorte", "recorte", "texto", largura=12),
+        Coluna("month", "mes", "input", data=True, largura=12, check=None),
+        Coluna("scope", "recorte", "texto", largura=12),
         Coluna("step", "step", "texto", largura=44),
-        Coluna("pedidos_dia", "pedidos", fmt="#,##0", largura=16),
-        Coluna("horas_x_pedidos", "horas", fmt="#,##0", largura=16),
-    ], "Steps do software antigo (bwt_*) por mês e recorte (SPX D2D + FF D2D, sem CB): pedidos_dia = pedidos/dia que "
-       "passam no step (tempo > 0); horas_x_pedidos = horas × pedidos/dia. 'TOTAL caminhos' = o recorte inteiro. "
-       f"With Transshipment: pedidos = todos que chegam no SOC; horas = as da Non-transshipment. Base das abas "
-       f"{ABA['bs_antigo_br']} e {ABA['bs_antigo_spm']}.",
-       "Source: Rodagem de Malha 2.0 (BWT por caminho; SPM pelas flags origin_spm/dest_spm, como na raw_bwt)",
-       COR["aba_input"], congelar=3, o_que_confere="Sem erro e sem número negativo")
+        Coluna("orders_day", "pedidos", fmt="#,##0", largura=16),
+        Coluna("hours_x_orders", "horas", fmt="#,##0", largura=16),
+    ], "Legacy tool steps (bwt_*) by month and scope (SPX D2D + FF D2D, no CB): orders_day = orders/day going "
+       "through the step (time > 0); hours_x_orders = hours × orders/day. 'TOTAL paths' = the whole scope. "
+       f"With Transshipment: orders = all that arrive at the SOC; hours = those of Non-transshipment. Feeds tabs "
+       f"{ABA['bs_antigo_br']} and {ABA['bs_antigo_spm']}.",
+       "Source: Rodagem de Malha 2.0 (BWT by path; SPM from the origin_spm/dest_spm flags, as in raw_bwt)",
+       COR["aba_input"], congelar=3, o_que_confere="No errors and no negative numbers")
 
 
 # ---------------- abas de BWT por step ----------------
@@ -85,8 +86,9 @@ class AbaByStep:
     """Uma aba de BWT por step: rótulos, fórmulas (SUMIFS na aba de dados) e checks, com a posição de cada célula."""
 
     def __init__(self, nome, titulo, cabecalho, larguras, linhas, dados, regras, sem_check, raw, campos_raw,
-                 rota, total, par=""):
+                 rota, total, par="", canal=False):
         self.nome, self.titulo, self.par, self.sem_check = nome, titulo, par, sem_check
+        self.canal = canal   # True: aba com seletor de canal (C4) e critério de spx_channel nos SUMIFS
         self.cabecalho, self.larguras, self.linhas, self.dados = cabecalho, larguras, linhas, dados
         self.raw, self.campos_raw, self.rota, self.chave_total = raw, campos_raw, rota, total
         self.meses = list(dados["meses"])
@@ -107,22 +109,24 @@ class AbaByStep:
             lin += 1
         self.linha_sem_check, lin = lin, lin + 2
         self.titulo_consistencia, lin = lin, lin + 1
-        consistencia = [("soma", "BWT total: soma dos steps = direto dos caminhos"),
-                        ("share", "% Share entre 0% e 100% em todos os steps"),
-                        ("erro", "Nenhuma célula com erro (#DIV/0!, #REF!, #VALUE!)")]
+        consistencia = [("soma", "Total BWT: sum of steps = straight from paths"),
+                        ("share", "% Share between 0% and 100% in every step"),
+                        ("erro", "No cell with errors (#DIV/0!, #REF!, #VALUE!)")]
         if par:
-            consistencia += [("par_bwt", f"BWT total = aba '{par}' (mesmo recorte, outra quebra de steps)"),
-                             ("par_ped", f"Pedidos/dia do recorte = aba '{par}'")]
+            so_todos = (f" (only with Channel = {VALOR_PREMISSA['canal_todos']}; TRUE for one channel)" if canal else
+                        f" (only when tab '{par}' has Channel = {VALOR_PREMISSA['canal_todos']}; TRUE otherwise)")
+            consistencia += [("par_bwt", f"Total BWT = tab '{par}' (same scope, different step breakdown){so_todos}"),
+                             ("par_ped", f"Orders/day of the scope = tab '{par}'{so_todos}")]
         for tipo, texto in consistencia:
-            self.checks.append({"linha": lin, "tipo": tipo, "grupo": "Consistência", "texto": texto})
+            self.checks.append({"linha": lin, "tipo": tipo, "grupo": "Consistency", "texto": texto})
             lin += 1
         self._calcular()
 
     @property
     def o_que_confere(self):
         n_est = sum(c["tipo"] == "estacao" for c in self.checks)
-        return (f"Por mês: {n_est} checks de estação (entra = processa = sai) + {len(self.checks) - n_est} de "
-                f"consistência (soma dos steps = total, % share, erros, cruzado com '{self.par}')")
+        return (f"Per month: {n_est} station checks (in = processed = out) + {len(self.checks) - n_est} "
+                f"consistency checks (sum of steps = total, % share, errors, cross-check with '{self.par}')")
 
     def col(self, k, j):       # j: 0 Avg time step, 1 % Share, 2 BWT
         return self.c0 + 3 * k + j
@@ -132,6 +136,9 @@ class AbaByStep:
 
     def col_hor(self, k):
         return self.c_hor0 + k
+
+    def seletor(self, aba=None):
+        return cel(L_SELETOR, C_SELETOR, aba, fixa=True)
 
     def faixa_checks(self):
         return self.checks[0]["linha"], self.checks[-1]["linha"]
@@ -220,21 +227,32 @@ class AbaByStep:
             return "=FALSE"
         kp = par.meses.index(self.meses[k])
         if tipo == "par_bwt":
-            return compara(cel(L_SOMA, self.col(k, 2)), cel(L_SOMA, par.col(kp, 2), par.nome))
-        return compara(cel(L_CAMINHOS, self.col_ped(k)), cel(L_CAMINHOS, par.col_ped(kp), par.nome))
+            cond = compara(cel(L_SOMA, self.col(k, 2)), cel(L_SOMA, par.col(kp, 2), par.nome))
+        else:
+            cond = compara(cel(L_CAMINHOS, self.col_ped(k)), cel(L_CAMINHOS, par.col_ped(kp), par.nome))
+        # a aba antiga não tem canal: o cruzamento só vale com o seletor em "All" (com um canal só, fica TRUE)
+        sel = self.seletor() if self.canal else (par.seletor(par.nome) if par.canal else None)
+        return f"=OR({sel}<>{ref_premissa('canal_todos')},{cond[1:]})" if sel else cond
 
     def formula_sumifs(self, campo_valor, k, criterio_step):
         r, c = self.raw, self.campos_raw
         mes = cel(L_MES, self.col_ped(k) if campo_valor == c["pedidos"] else self.col_hor(k))
+        canal = ""
+        if self.canal:   # "All" → coringa "*" (qualquer canal); senão, o canal escolhido em C4
+            sel = self.seletor()
+            canal = (f",{r.rng(c['canal'], aba=True)},IF({sel}={ref_premissa('canal_todos')},"
+                     f"{ref_premissa('canal_coringa')},{sel})")
         return (f"=SUMIFS({r.rng(campo_valor, aba=True)},{r.rng(c['mes'], aba=True)},{mes},"
-                f"{r.rng(c['rota'], aba=True)},{ref_premissa(self.rota)},{r.rng(c['step'], aba=True)},{criterio_step})")
+                f"{r.rng(c['rota'], aba=True)},{ref_premissa(self.rota)},{r.rng(c['step'], aba=True)},{criterio_step}"
+                f"{canal})")
 
 
 def preparar_abas(resultados):
     """BWT por etapa (steps novos da By Step) e BWT by step antiga (steps bwt_*), BR > BR e SPM > SPM + abas de dados."""
     meta, caminhos = resultados["by_step_meta"], resultados["bwt_caminhos"]
     raw_meta, raw_antiga = tabela_raw_meta(meta), tabela_raw_antiga(caminhos)
-    campos_meta = {"mes": "attempt_month", "rota": "main_route", "step": "kpi", "pedidos": "bwt_d", "horas": "bwt_n"}
+    campos_meta = {"mes": "attempt_month", "rota": "main_route", "step": "kpi", "pedidos": "bwt_d", "horas": "bwt_n",
+                   "canal": "spx_channel"}
     campos_antiga = {"mes": "mes", "rota": "recorte", "step": "step", "pedidos": "pedidos", "horas": "horas"}
     abas = []
     for rota, sufixo, rotulo in [("rota_br", "br", "BR > BR"), ("rota_spm", "spm", "SPM > SPM")]:
@@ -246,10 +264,13 @@ def preparar_abas(resultados):
         regras = [(leg_tipo(KPI[onde])[0], texto, [KPI[c] for c in esq], None if dir_ is None else [KPI[c] for c in dir_])
                   for onde, texto, esq, dir_ in checagens_estacao()]
         abas.append(AbaByStep(
-            ABA[f"bs_{sufixo}"], f"Meta por etapa da By Step · SPX D2D + FF D2D · {rotulo} · sem CB. Avg time step, "
-            f"% Share e BWT por mês, tudo em fórmula sobre a aba {RAW_META}.",
-            ["Etapa (KPI By Step)", "Leg", "Type"], [46, 13, 11], linhas, dados, regras, nota_sem_checagem_soc(),
-            raw_meta, campos_meta, rota, "total_by_step", par=ABA[f"bs_antigo_{sufixo}"]))
+            ABA[f"bs_{sufixo}"], f"Target by By Step leg · SPX D2D + FF D2D · {rotulo} · no CB. Avg time step, "
+            f"% Share and BWT by month, all formulas on tab {RAW_META}. Channel (cell C4): "
+            f"'{VALOR_PREMISSA['canal_todos']}' = both channels; choose SPX D2D or SPX Fulfillment to see one channel "
+            f"(every SUMIFS filters spx_channel). The cross-check with '{ABA[f'bs_antigo_{sufixo}']}' only applies "
+            f"with '{VALOR_PREMISSA['canal_todos']}'.",
+            ["By Step KPI", "Leg", "Type"], [46, 13, 11], linhas, dados, regras, nota_sem_checagem_soc(),
+            raw_meta, campos_meta, rota, "total_by_step", par=ABA[f"bs_antigo_{sufixo}"], canal=True))
     for rota, spm, sufixo, rotulo in [("rota_br", False, "br", "BR > BR"), ("rota_spm", True, "spm", "SPM > SPM")]:
         dados = dados_by_step_antiga(caminhos, spm=spm)
         linhas = [{"chave": col, "rotulos": [col, leg, tipo, status, "Hours"],
@@ -257,8 +278,8 @@ def preparar_abas(resultados):
                    "com_dado": True, "fora_da_soma": col in FULL}
                   for col, leg, tipo, status in ETAPAS_ANTIGAS]
         abas.append(AbaByStep(
-            ABA[f"bs_antigo_{sufixo}"], f"Meta no formato do output antigo (steps bwt_*) · SPX D2D + FF D2D · {rotulo} · "
-            f"sem CB. Mesma tabela do output antigo, tudo em fórmula sobre a aba {RAW_ANTIGA}.",
+            ABA[f"bs_antigo_{sufixo}"], f"Target in the legacy output format (bwt_* steps) · SPX D2D + FF D2D · {rotulo} · "
+            f"no CB. Same table as the legacy output, all formulas on tab {RAW_ANTIGA}.",
             ["Step", "Leg", "Type", "Status", "UOM"], [44, 16, 11, 46, 7], linhas, dados, CHECAGENS_ANTIGAS,
             SEM_CHECAGEM_ANTIGA, raw_antiga, campos_antiga, rota, "total_antiga", par=ABA[f"bs_{sufixo}"]))
     por_nome = {a.nome: a for a in abas}
@@ -279,16 +300,25 @@ def _consecutivos(meses):
 def escrever_aba(livro, aba, abas, f, mestre):
     ws = livro.add_worksheet(aba.nome)
     n = len(aba.meses)
-    fonte = (f"Source: aba {aba.raw.nome} (Rodagem de Malha 2.0). Recorte e linha de total vêm da aba Premissas. "
-             "Linha 3 = todos os checks do mês OK? (checks no fim da aba)")
+    fonte = (f"Source: tab {aba.raw.nome} (Rodagem de Malha 2.0). Scope and total row come from the Assumptions tab. "
+             "Row 3 = all checks of the month OK? (checks at the bottom of the tab)")
     topo(ws, f, mestre, aba.titulo, fonte, aba.n_falso, aba.rollup_ref() if n else None)
     for j, largura in enumerate(aba.larguras):
         ws.set_column(1 + j, 1 + j, largura)
     if not n:
-        ws.write(L_CHECK, 1, "Sem pedidos neste recorte nesta rodada.", f.nota())
+        ws.write(L_CHECK, 1, "No orders in this scope in this run.", f.nota())
         return
+    if aba.canal:   # seletor de canal: rótulo verde (input) e caixa com a lista das opções (aba Premissas)
+        ws.write(L_SELETOR, C_SELETOR - 1, "Channel (choose in C4)", f.cabecalho(COR["cab_input"]))
+        ws.write_string(L_SELETOR, C_SELETOR, VALOR_PREMISSA["canal_todos"],
+                        f(bold=True, bg_color=COR["seletor"], border=1, border_color=COR["separador"], align="center"))
+        primeira, ultima = ref_premissa(OPCOES_CANAL[0]), ref_premissa(OPCOES_CANAL[-1])
+        ws.data_validation(L_SELETOR, C_SELETOR, L_SELETOR, C_SELETOR, {
+            "validate": "list", "source": f"={primeira}:{ultima.split('!')[1]}",
+            "input_title": "Channel", "input_message": "All = SPX D2D + SPX Fulfillment",
+            "error_title": "Channel", "error_message": "Choose one option of the list"})
     fmt_check = f.check()
-    ws.write(L_CHECK, 1, "Todos os checks do mês OK?", f(bold=True))
+    ws.write(L_CHECK, 1, "All checks of the month OK?", f(bold=True))
     c_ini, c_fim = aba.faixa_checks()
     for k in range(n):
         col = aba.col(k, 1)
@@ -297,9 +327,9 @@ def escrever_aba(livro, aba, abas, f, mestre):
 
     # faixa, meses e cabeçalho
     banda = f(bold=True, font_color="white", bg_color=COR["faixa"])
-    for c0, largura_bloco, texto in [(aba.c0, 3 * n, "BWT por step (fórmulas)"),
-                                     (aba.c_ped0, n, "Pedidos/dia que passam no step (SUMIFS na base)"),
-                                     (aba.c_hor0, n, "Horas × pedidos/dia (SUMIFS na base)")]:
+    for c0, largura_bloco, texto in [(aba.c0, 3 * n, "BWT by step (formulas)"),
+                                     (aba.c_ped0, n, "Orders/day going through the step (SUMIFS on the data tab)"),
+                                     (aba.c_hor0, n, "Hours × orders/day (SUMIFS on the data tab)")]:
         for c in range(c0, c0 + largura_bloco):
             ws.write_blank(L_FAIXA, c, None, banda)
         ws.write(L_FAIXA, c0, texto, banda)
@@ -332,17 +362,17 @@ def escrever_aba(livro, aba, abas, f, mestre):
     ws.write_row(L_CAB, 1, aba.cabecalho, cab_in)
     for k in range(n):
         ws.write_row(L_CAB, aba.col(k, 0), ["Avg time step (h)", "% Share", "BWT (h)"], cab_f)
-        ws.write(L_CAB, aba.col_ped(k), "Pedidos/dia", cab_f)
-        ws.write(L_CAB, aba.col_hor(k), "Horas × pedidos/dia", cab_f)
-    ws.write(L_CAB, aba.c_obs, "Observação", cab_in)
+        ws.write(L_CAB, aba.col_ped(k), "Orders/day", cab_f)
+        ws.write(L_CAB, aba.col_hor(k), "Hours × orders/day", cab_f)
+    ws.write(L_CAB, aba.c_obs, "Note", cab_in)
     ws.set_row(L_CAB, 30)
 
     # totais
     destaque = {"bold": True, "bg_color": COR["total"]}
     tot_h = lambda c, linha: fd(c, linha == L_CAMINHOS, num_format="#,##0.00", **destaque)
     tot_n = lambda c, linha: fd(c, linha == L_CAMINHOS, num_format="#,##0", **destaque)
-    rotulos_tot = {L_SOMA: "BWT total (h) · soma dos steps", L_DIAS: "BWT total (dias)",
-                   L_CAMINHOS: "BWT total (h) · direto dos caminhos"}
+    rotulos_tot = {L_SOMA: "Total BWT (h) · sum of steps", L_DIAS: "Total BWT (days)",
+                   L_CAMINHOS: "Total BWT (h) · straight from paths"}
     for linha, texto in rotulos_tot.items():
         fundo_da_linha(linha, linha == L_CAMINHOS, **destaque)
         ws.write(linha, 1, texto, fd(1, linha == L_CAMINHOS, **destaque))
@@ -362,7 +392,7 @@ def escrever_aba(livro, aba, abas, f, mestre):
         ws.write_formula(L_CAMINHOS, aba.col_hor(k), aba.formula_sumifs(aba.campos_raw["horas"], k, total_criterio),
                          tot_n(aba.col_hor(k), L_CAMINHOS), aba.total("total_horas", aba.meses[k]))
     if fora:
-        ws.write(L_SOMA, aba.c_obs, "As linhas With Transshipment repetem o BWT da Non-transshipment: ficam fora da soma.",
+        ws.write(L_SOMA, aba.c_obs, "With Transshipment rows repeat the Non-transshipment BWT: they are left out of the sum.",
                  fd(aba.c_obs, italic=True, **destaque))
 
     # steps
@@ -392,10 +422,10 @@ def escrever_aba(livro, aba, abas, f, mestre):
                              n0(aba.col_hor(k)), aba._num("horas", l["chave"], aba.meses[k]))
 
     # checks
-    ws.write(aba.titulo_estacao, 1, "Checks de estação · pedidos/dia (quem entra no step = quem é processado = quem sai)",
+    ws.write(aba.titulo_estacao, 1, "Station checks · orders/day (in the step = processed = out)",
              f(bold=True))
     ws.write(aba.linha_sem_check, 1, aba.sem_check, f(italic=True))
-    ws.write(aba.titulo_consistencia, 1, "Checks de consistência", f(bold=True))
+    ws.write(aba.titulo_consistencia, 1, "Consistency checks", f(bold=True))
     por_nome = {a.nome: a for a in abas}
     for i, chk in enumerate(aba.checks):
         for c in range(1, aba.c0 + 3 * n):

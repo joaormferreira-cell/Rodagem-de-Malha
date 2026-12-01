@@ -33,7 +33,7 @@ def xd_com_recebido_embalado():
 
 # regras que o software antigo não tem: (seção, chave, valor que desliga)
 _REGRAS_NOVAS = [("entradas", "zero_e_vazio", False), ("bwt", "xd_com_recebido_embalado", False),
-                 ("soc_novo", "fatores_por_mes", [])]
+                 ("soc_novo", "fatores_por_mes", []), ("targets", "fonte_tempos", "metas_areas")]
 
 
 @contextmanager

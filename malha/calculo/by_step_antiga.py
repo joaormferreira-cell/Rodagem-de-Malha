@@ -53,49 +53,49 @@ _LH_ENTRE_SOCS = ["bwt_lh_soc1_to_soc2", "bwt_lh_soc2_to_soc3", "bwt_lh_soc3_to_
 
 # Checks de estação em pedidos/dia: (grupo, regra, lado esquerdo, lado direito; None = pedidos/dia do recorte)
 CHECAGENS_ANTIGAS = [
-    ("Seller", "APT + FBS = 100% dos pedidos", ["bwt_apt_paid_to_dropoff", "bwt_fbs_processing"], None),
+    ("Seller", "APT + FBS = 100% of orders", ["bwt_apt_paid_to_dropoff", "bwt_fbs_processing"], None),
     ("FM", "Dropoff→Pickup = APT", ["bwt_dropoff_to_pickup"], ["bwt_apt_paid_to_dropoff"]),
-    ("FM", "Pickup→Recebido = Dropoff→Pickup", ["bwt_pickup_to_received"], ["bwt_dropoff_to_pickup"]),
-    ("FBS", "FBS = LH saindo do FBS (para SOC ou LMH)", ["bwt_fbs_processing"],
+    ("FM", "Pickup→Received = Dropoff→Pickup", ["bwt_pickup_to_received"], ["bwt_dropoff_to_pickup"]),
+    ("FBS", "FBS = LH leaving FBS (to SOC or LMH)", ["bwt_fbs_processing"],
      ["bwt_lh_fbs_to_soc", "bwt_lh_fbs_to_lmh_arrived"]),
-    ("FMH", "FMH: recebido→embalado = embalado→saída", ["bwt_fmh_received_to_packed"],
+    ("FMH", "FMH: received→packed = packed→departure", ["bwt_fmh_received_to_packed"],
      ["bwt_fmh_packed_to_transporting"]),
-    ("FMH", "FMH saída = LH saindo do FMH (para SOC ou LMH)", ["bwt_fmh_packed_to_transporting"],
+    ("FMH", "FMH departure = LH leaving FMH (to SOC or LMH)", ["bwt_fmh_packed_to_transporting"],
      ["bwt_lh_fmh_to_soc", "bwt_lh_fmh_to_lmh_arrived"]),
-    ("1st SOC", "Chegada no FMH + no SOC1 (com transbordo) = Pickup→Recebido + LH FMH-SOC + LH FBS-SOC",
+    ("1st SOC", "Arrival at FMH + at SOC1 (with transshipment) = Pickup→Received + LH FMH-SOC + LH FBS-SOC",
      ["bwt_fmh_received_to_packed", "bwt_soc1_received_to_packed_full"],
      ["bwt_pickup_to_received", "bwt_lh_fmh_to_soc", "bwt_lh_fbs_to_soc"]),
     *[chk for i, n in [(1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th")] for chk in [
-        *([(f"{n} SOC", f"LH{i - 1} = chegada no SOC{i} (com transbordo)", [_LH_ENTRE_SOCS[i - 2]],
+        *([(f"{n} SOC", f"LH{i - 1} = arrival at SOC{i} (with transshipment)", [_LH_ENTRE_SOCS[i - 2]],
             [f"bwt_soc{i}_received_to_packed_full"])] if i > 1 else []),
-        (f"{n} SOC", f"SOC{i}: chegada (com transbordo) = saída", [f"bwt_soc{i}_received_to_packed_full"],
+        (f"{n} SOC", f"SOC{i}: arrival (with transshipment) = departure", [f"bwt_soc{i}_received_to_packed_full"],
          [f"bwt_soc{i}_packed_to_transporting"]),
     ]],
-    ("SOC", "Saída dos SOCs = LH entre SOCs + LH SOC-LMH + LH SOC-XPT", _SOC_SAIDA,
+    ("SOC", "SOC departures = LH between SOCs + LH SOC-LMH + LH SOC-XPT", _SOC_SAIDA,
      _LH_ENTRE_SOCS + ["bwt_lh_soc_to_lmh", "bwt_lh_soc_to_xpt_arrived"]),
-    ("LMH", "Chegada no LMH = LH chegando no LMH (do SOC, FMH ou FBS)", ["bwt_lh_arrived_to_transported"],
+    ("LMH", "Arrival at LMH = LH arriving at LMH (from SOC, FMH or FBS)", ["bwt_lh_arrived_to_transported"],
      ["bwt_lh_soc_to_lmh", "bwt_lh_fmh_to_lmh_arrived", "bwt_lh_fbs_to_lmh_arrived"]),
-    ("LMH", "LMH: chegada = recebido", ["bwt_lh_transported_to_lmh_received"], ["bwt_lh_arrived_to_transported"]),
-    ("LMH", "LMH: recebido = saída", ["bwt_lmh_received_to_LH_xpt_or_delivering"],
+    ("LMH", "LMH: arrival = received", ["bwt_lh_transported_to_lmh_received"], ["bwt_lh_arrived_to_transported"]),
+    ("LMH", "LMH: received = departure", ["bwt_lmh_received_to_LH_xpt_or_delivering"],
      ["bwt_lh_transported_to_lmh_received"]),
-    ("LMH", "LMH saída = LH LMH-XPT + entrega do LMH", ["bwt_lmh_received_to_LH_xpt_or_delivering"],
+    ("LMH", "LMH departure = LH LMH-XPT + LMH delivery", ["bwt_lmh_received_to_LH_xpt_or_delivering"],
      ["bwt_lmh_transporting_to_xpt_arrived", "bwt_hub_delivering_to_1st_attempt"]),
-    ("XPT", "Chegada no XPT = LH SOC-XPT + LH LMH-XPT", ["bwt_lh_xpt_arrived_to_xpt_received"],
+    ("XPT", "Arrival at XPT = LH SOC-XPT + LH LMH-XPT", ["bwt_lh_xpt_arrived_to_xpt_received"],
      ["bwt_lh_soc_to_xpt_arrived", "bwt_lmh_transporting_to_xpt_arrived"]),
-    ("XPT", "XPT: recebido = saída", ["bwt_lh_lmh_transported_to_xpt_to_delivering"],
+    ("XPT", "XPT: received = departure", ["bwt_lh_lmh_transported_to_xpt_to_delivering"],
      ["bwt_lh_xpt_arrived_to_xpt_received"]),
-    ("Fleet", "Entrega do XPT = saída do XPT", ["bwt_xpt_delivering_to_1st_attempt"],
+    ("Fleet", "XPT delivery = XPT departure", ["bwt_xpt_delivering_to_1st_attempt"],
      ["bwt_lh_lmh_transported_to_xpt_to_delivering"]),
-    ("Fleet", "Entrega do LMH + entrega do XPT = 100% dos pedidos",
+    ("Fleet", "LMH delivery + XPT delivery = 100% of orders",
      ["bwt_hub_delivering_to_1st_attempt", "bwt_xpt_delivering_to_1st_attempt"], None),
 ]
-SEM_CHECAGEM_ANTIGA = ("SOC recebido→embalado: o check de entrada/saída usa a linha With Transshipment (todos que "
-                       "chegam no SOC). Com a premissa [bwt] xd_com_recebido_embalado (padrão), o transbordo (XD) "
-                       "também é processado e as linhas Non-transshipment e With Transshipment ficam iguais.")
-NOTA_FULL = ("BWT igual ao da linha Non-transshipment (não entra de novo na soma). Avg = esse BWT ÷ % de todos "
-             "que chegam no SOC, inclusive transbordo (XD).")
-NOTA_NAO_TRANSBORDO = ("Quem é processado no SOC. Com a premissa [bwt] xd_com_recebido_embalado (padrão), inclui o "
-                       "transbordo (XD); sem ela, o XD fica de fora (0h, como no software antigo).")
+SEM_CHECAGEM_ANTIGA = ("SOC received→packed: the in/out check uses the With Transshipment row (all that arrive "
+                       "at the SOC). With assumption [bwt] xd_com_recebido_embalado (default), transshipment (XD) "
+                       "is also processed and the Non-transshipment and With Transshipment rows are equal.")
+NOTA_FULL = ("Same BWT as the Non-transshipment row (not added to the sum again). Avg = that BWT ÷ % of all "
+             "that arrive at the SOC, including transshipment (XD).")
+NOTA_NAO_TRANSBORDO = ("Orders processed at the SOC. With assumption [bwt] xd_com_recebido_embalado (default), "
+                       "includes transshipment (XD); without it, XD is left out (0h, as in the legacy tool).")
 
 
 def _num(s):

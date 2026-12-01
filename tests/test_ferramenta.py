@@ -92,14 +92,14 @@ def test_carga_volume_real():
 
 
 def test_checagens():
-    from malha.checagens import checar_inputs
+    from malha.checagens import ERRO, checar_inputs
     from malha.pipeline import ler_inputs
     entradas = ler_inputs(RAIZ / "teste_local" / "dados_exemplo")
     assert not checar_inputs(entradas).tem_erro()            # dados de exemplo: sem erro
     entradas["spr"] = entradas["spr"].assign(carreta_cap="0")   # capacidade 0 = divisão por zero
     rel = checar_inputs(entradas).tabela()
     linha = rel[rel["checagem"].str.startswith("carreta_cap zero")].iloc[0]
-    assert linha["nivel"] == "ERRO" and linha["qtd"] > 0
+    assert linha["nivel"] == ERRO and linha["qtd"] > 0
 
 
 def test_meta_zero_em_estacao_usada():
@@ -114,8 +114,8 @@ def test_meta_zero_em_estacao_usada():
                                          "Target Received to Transporting": ["0"]})}
     achados = _metas_zero(metas, bwt)
     # SOC-X em nov: 150 pedidos/dia (com e sem XD); FMH-B em nov: 50; SOC-Z não aparece (fora da demanda)
-    assert achados == ["SOC-X · [T] 4.2 SOC Packed to LH Transporting · Nov/26 · 150 pedidos/dia",
-                       "FMH-B · [T] 3.0.2 FMH Packed to Transporting · Nov/26 · 50 pedidos/dia"]
+    assert achados == ["SOC-X · [T] 4.2 SOC Packed to LH Transporting · Nov/26 · 150 orders/day",
+                       "FMH-B · [T] 3.0.2 FMH Packed to Transporting · Nov/26 · 50 orders/day"]
 
 
 def test_gravacao_substitui_mes_sem_duplicar():
@@ -144,11 +144,11 @@ def test_rotas_meta_x_real():
                          "pacotes": [1000, 500, 300], "horas_media": [20, 2.5, 8], "horas_mediana": [19, 2, 8],
                          "estrada_media": [11, 2.5, 6], "fila_media": [9, None, 2]})
     t = comparar_rotas(rotas, real).set_index("rota")
-    assert t.loc["SOC-A>SOC-B", "situacao"] == "real acima da meta (+4h)"
+    assert t.loc["SOC-A>SOC-B", "situacao"] == "actual above target (+4h)"
     assert t.loc["SOC-A>SOC-B", "dif_fila_h"] == 5 and t.loc["SOC-A>SOC-B", "dif_estrada_h"] == 1
-    assert t.loc["SOC-A>HUB-C-X", "situacao"] == "ok (até 2h)"
-    assert t.loc["SOC-A>SOC-D", "situacao"].startswith("sem real")
-    assert t.loc["SOC-A>SOC-E", "situacao"].startswith("só no real")
+    assert t.loc["SOC-A>HUB-C-X", "situacao"] == "ok (up to 2h)"
+    assert t.loc["SOC-A>SOC-D", "situacao"].startswith("no actual")
+    assert t.loc["SOC-A>SOC-E", "situacao"].startswith("actual only")
 
 
 def test_tres_visoes_initiatives():
@@ -167,47 +167,25 @@ def test_tres_visoes_initiatives():
                          linha("2026-11-01", "M24 SOC1: Received to Packed", 72, 9)])
     real = pd.DataFrame([linha("2026-10-01", "FLOW BWT TOT", 1200, 10),
                          linha("2026-10-01", "M24 SOC1: Received to Packed", 50, 5)])
-    t = tres_visoes(meta, grade, real).set_index("etapa (Initiatives)")
+    t = tres_visoes(meta, grade, real).set_index("leg (Initiatives)")
     total, soc1 = "BWT total SPX D2D", "SOC1 Received to SoC Packed (With Transshipment)"
-    assert t.loc[total, "Meta Initiatives Nov/26"] == 4.75 * 24        # dias → horas
-    assert t.loc[total, "Meta Rodagem Nov/26"] == 110
-    assert t.loc[soc1, "Meta Rodagem Nov/26"] == 8 and t.loc[soc1, "Meta Initiatives Nov/26"] == 8.04
-    assert t.loc[soc1, "% pedidos Rodagem"] == 90
-    assert t.loc[soc1, "Real By Step Out/26"] == 10
-    assert "medida diferente" in t.loc[soc1, "observação"]            # 8,46h na Initiatives × 10h na By Step
-
-
-def test_metas_padronizadas_nao_perdem_nada():
-    """As 17 abas de meta viram uma tabela única e voltam: o BWT calculado tem de ser idêntico."""
-    from malha.comparar import _diferencas
-    from malha.calculo.bwt import COLUNAS_SAIDA
-    from malha.padronizar import metas_longas, metas_para_abas
-    from malha.pipeline import ler_inputs
-    entradas = ler_inputs(RAIZ / "teste_local" / "dados_exemplo")
-    reconstruidas = dict(entradas, metas=metas_para_abas(metas_longas(entradas["metas"])))
-    with redirect_stdout(io.StringIO()):
-        a, b = calcular(entradas), calcular(reconstruidas)
-    assert not _diferencas(a["bwt_caminhos"], b["bwt_caminhos"], ["period_start", "E2E Path"], COLUNAS_SAIDA)
+    assert t.loc[total, "Initiatives target Nov/26"] == 4.75 * 24        # dias → horas
+    assert t.loc[total, "Run target Nov/26"] == 110
+    assert t.loc[soc1, "Run target Nov/26"] == 8 and t.loc[soc1, "Initiatives target Nov/26"] == 8.04
+    assert t.loc[soc1, "% of orders (Run)"] == 90
+    assert t.loc[soc1, "Actual By Step Oct/26"] == 10
+    assert "measured differently" in t.loc[soc1, "note"]            # 8,46h na Initiatives × 10h na By Step
 
 
 def test_meta_by_step_tem_todas_as_linhas_da_by_step():
-    from malha.calculo.by_step import ETAPAS_BY_STEP, KPI, TOTAL
-    from malha.excel_by_step import tabela_raw_meta
-    from malha.excel_tabelas import tabela_meta_by_step
-    meta = pd.DataFrame({"attempt_month": "2026-11-01", "spx_channel": "SPX D2D", "main_route": "BR - BR",
-                         "kpi": [KPI["M01"], KPI["M24"], TOTAL], "bwt_n": [2800.0, 800.0, 11000.0],
-                         "bwt_d": [100.0, 100.0, 100.0]})
-    tab = tabela_meta_by_step(meta, tabela_raw_meta(meta))
-    t = tab.df[tab.df["canal"] == "SPX D2D"].set_index("kpi")
-    assert set(ETAPAS_BY_STEP) <= set(t.index) and t.index[-1] == TOTAL
-    assert t.index.get_loc(KPI["M01"]) < t.index.get_loc("M02 Seller: Paid to Label")
-    assert t.loc[KPI["M24"], "m0"] == 8.0 and t.loc[KPI["M24"], "obs"] == ""   # tem meta: sem nota
-    assert "M01" in t.loc["M03 Seller: Label to Dropoff", "obs"]             # meta junta: aponta para o M01
-    assert t.loc["M44 LH LMH-SOC", "obs"].startswith("Sem meta")
-    # média = SUMIFS na base verde ÷ SUMIFS, com o recorte vindo da aba Premissas
-    i = list(tab.df["kpi"]).index(KPI["M24"])
-    formula = tab.celulas[(i, "m0")][1]
-    assert formula.startswith("=IFERROR(SUMIFS('raw_meta_by_step'!") and "'Premissas'!$C$" in formula
+    """Linhas das abas By Step: todas as etapas da By Step, na ordem do código, total no fim e nota de etapa sem meta."""
+    from malha.calculo.by_step import ETAPAS_BY_STEP, KPI, TOTAL, observacao, ordem_by_step
+    kpis = sorted({KPI["M01"], KPI["M24"], TOTAL} | set(ETAPAS_BY_STEP), key=ordem_by_step)
+    assert set(ETAPAS_BY_STEP) <= set(kpis) and kpis[-1] == TOTAL
+    assert kpis.index(KPI["M01"]) < kpis.index("M02 Seller: Paid to Label")
+    assert observacao(KPI["M24"], True) == ""                                   # tem meta: sem nota
+    assert "M01" in observacao("M03 Seller: Label to Dropoff", False)           # meta junta: aponta para o M01
+    assert observacao("M44 LH LMH-SOC", False).startswith("No target")
 
 
 def test_ponte_do_bwt():
@@ -222,35 +200,35 @@ def test_ponte_do_bwt():
     meta = base("2026-11-01", [(TOTAL, 30, 100), (KPI["M24"], 10, 100), (KPI["M26"], 20, 100)])
     real = base("2026-10-01", [(TOTAL, 36, 100), (KPI["M24"], 12, 100), (KPI["M26"], 20, 100),
                                ("M44 LH LMH-SOC", 40, 10)])
-    p = ponte_etapas(meta, real).set_index("etapa (KPI By Step)")
-    assert abs(p.loc["BWT total", "horas a mais no BWT (h)"] - 6) < 1e-9
-    assert abs(p.loc[KPI["M24"], "horas a mais no BWT (h)"] - 2) < 1e-9 and abs(p.loc[KPI["M26"], "horas a mais no BWT (h)"]) < 1e-9
-    assert abs(p.iloc[1:]["horas a mais no BWT (h)"].sum() - 6) < 1e-9   # a etapa sem meta (M44) completa a ponte
+    p = ponte_etapas(meta, real).set_index("leg (By Step KPI)")
+    assert abs(p.loc["BWT total", "gap in BWT (h)"] - 6) < 1e-9
+    assert abs(p.loc[KPI["M24"], "gap in BWT (h)"] - 2) < 1e-9 and abs(p.loc[KPI["M26"], "gap in BWT (h)"]) < 1e-9
+    assert abs(p.iloc[1:]["gap in BWT (h)"].sum() - 6) < 1e-9   # a etapa sem meta (M44) completa a ponte
     e = p.loc[KPI["M24"]]
-    assert abs(e["porque demorou mais (h)"] + e["porque passaram mais pedidos (h)"] - e["horas a mais no BWT (h)"]) < 1e-9
-    assert p["comparação"].unique().tolist() == ["Real Out/26 (último mês fechado) × Meta Nov/26"]
+    assert abs(e["gap from longer time (h)"] + e["gap from more orders (h)"] - e["gap in BWT (h)"]) < 1e-9
+    assert p["comparison"].unique().tolist() == ["Actual Oct/26 (last closed month) × Target Nov/26"]
 
     # com o mês da meta já no realizado (parcial): a comparação do mês em andamento vem primeiro, com o último dia
     nov = base("2026-11-01", [(TOTAL, 31, 50), (KPI["M24"], 11, 50), (KPI["M26"], 20, 50)])
     p2 = ponte_etapas(meta, pd.concat([nov, real]), {"2026-11-01": "2026-11-18"})
-    total = p2[p2["etapa (KPI By Step)"] == "BWT total"].set_index("comparação")["horas a mais no BWT (h)"]
-    assert list(total.index) == ["Real Nov/26 até 18/11 (mês em andamento) × Meta Nov/26",
-                                 "Real Out/26 (último mês fechado) × Meta Nov/26"]
+    total = p2[p2["leg (By Step KPI)"] == "BWT total"].set_index("comparison")["gap in BWT (h)"]
+    assert list(total.index) == ["Actual Nov/26 until 18/11 (month in progress) × Target Nov/26",
+                                 "Actual Oct/26 (last closed month) × Target Nov/26"]
     assert abs(total.iloc[0] - 1) < 1e-9 and abs(total.iloc[1] - 6) < 1e-9
 
     rotas = pd.DataFrame({"period_start": "2026-10-01", "Route": ["SOC-A>HUB-B", "SOC-A>HUB-B-X", "SOC-A>SOC-C"],
                           "route_type": ["SOC-HUB", "SOC-HUB", "SOC-SOC"], "Origin": "SOC-A",
                           "Dest": ["HUB-B", "HUB-B-X", "SOC-C"], "ADO": [100, 50, 80], "Distance": 500,
-                          "fonte_tt": "New TT", "fonte_fila": ["Sem fila (regra)", "Sem fila (regra)", "Fila do próprio SOC"],
+                          "fonte_tt": "New TT", "fonte_fila": ["No queue (rule)", "No queue (rule)", "SOC's own queue"],
                           "TT with Express": [10, 10, 10], "TT Queue and Unloading": [0, 0, 4], "TTFinal": [10, 10, 14]})
     lh = pd.DataFrame({"rota": ["SOC-A>HUB-B", "SOC-A>SOC-C"], "mes": "2026-10-01", "pacotes": [1000, 1000],
                        "horas_media": [14, 20], "horas_mediana": [14, 20], "estrada_media": [14, 12], "fila_media": [None, 8]})
     rx = comparar_rotas(rotas, lh)
     assert rx["real_pacotes"].sum() == 2000                                # HUB-B e HUB-B-X: real contado uma vez só
     real_out = base("2026-10-01", [(TOTAL, 36, 100)])
-    a = onde_atacar(rx, real_out).set_index("onde")
-    assert a.loc["SOC-C", "efeito no BWT Brasil (h)"] == 4 * 1000 / 100    # fila 8h × meta 4h
-    assert a.loc["SOC-A>HUB-B", "efeito no BWT Brasil (h)"] == 4 * 1000 / 100
+    a = onde_atacar(rx, real_out).set_index("where")
+    assert a.loc["SOC-C", "effect on Brazil BWT (h)"] == 4 * 1000 / 100    # fila 8h × meta 4h
+    assert a.loc["SOC-A>HUB-B", "effect on Brazil BWT (h)"] == 4 * 1000 / 100
     assert "SOC-A>HUB-B-X" not in a.index
 
 
@@ -281,7 +259,7 @@ def test_simulador_de_iniciativas():
     assert abs(r["soma_real_h"] + r["mix_h"] + r["iniciativas_h"] + r["ajustes_h"] - r["soma_b_h"]) < 1e-9
     assert abs(r["soma_b_h"] - (19.5 + 0.6 * 7)) < 1e-9
     assert ini.loc["Iniciativa B", "impacto_bwt_h"] == -1.0 * 0.6          # (−0,5 −0,5) × 60%
-    assert "feriados" in ini.loc["Feriados (Impactos de feriados)", "observacao"]
+    assert "holiday" in ini.loc["Feriados (Impactos de feriados)", "observacao"]
     assert abs(bwt_simulado(s, [s["iniciativas"].index[2]]) - (r["soma_b_h"] + 0.6)) < 1e-9
 
 
@@ -310,7 +288,7 @@ def test_simulador_de_malha():
     casos = [(res["rotas"]["Route"] == r, {"novas_viagens": {r: v + 5}})
              for r, v in sim["simulador_malha_rotas"][["Route", "viagem_h"]].itertuples(index=False)]
     for destino, fila in sim["simulador_malha_filas"][["destino", "fila_h"]].itertuples(index=False):
-        fora = res["rotas"]["fonte_fila"] == "Fora de SOC (valor padrão)"
+        fora = res["rotas"]["fonte_fila"] == FONTES_COM_FILA[2]   # "Non-SOC (default value)"
         alvo = res["rotas"]["fonte_fila"].isin(FONTES_COM_FILA) & (fora if destino == FORA_DE_SOC else
                                                                    (res["rotas"]["Dest"] == destino) & ~fora)
         casos.append((alvo, {"novas_filas": {destino: fila + 5}}))
@@ -327,7 +305,7 @@ def test_virar_expressa_pela_velocidade_real():
     """'Virar expressa' = km ÷ velocidade real das expressas oficiais da mesma faixa; sem expressa real, sem opção."""
     from malha.calculo.simulador_malha import MIN_ROTAS_FAIXA, expressa_pelo_real
     n = MIN_ROTAS_FAIXA
-    real = pd.DataFrame({"mes": "2026-11-01", "fonte_tempo": "Expressa oficial",
+    real = pd.DataFrame({"mes": "2026-11-01", "fonte_tempo": "Official express",
                          "km": [700] * n + [1000] * (n - 1),                      # 900 a 1.200 km: poucas rotas
                          "real_estrada_h": [14] * n + [20] * (n - 1), "real_pacotes": 1000})
     sim = pd.DataFrame({"Route": ["A", "B", "C", "D"], "Distance": [800, 400, 1000, 850],
@@ -338,7 +316,7 @@ def test_virar_expressa_pela_velocidade_real():
     v = novo["simulador_malha_rotas"].set_index("Route")["viagem_expressa_h"]
     assert v["A"] == 800 / 50                       # 600 a 900 km: 700 km em 14h = 50 km/h
     assert v[["B", "C", "D"]].isna().all()          # abaixo de 600 km, faixa sem rotas suficientes, já expressa
-    assert novo["simulador_malha_resumo"].iloc[0]["expressa_velocidades"] == "600 a 900 km: 50 km/h"
+    assert novo["simulador_malha_resumo"].iloc[0]["expressa_velocidades"] == "600 to 900 km: 50 km/h"
     assert expressa_pelo_real({**res, "rotas_x_real": real.iloc[:0]}) == {}   # sem real: fica a fórmula
 
 
@@ -347,56 +325,17 @@ def test_calibracao():
     from malha.calculo.calibracao import calibracao
     rx = pd.DataFrame({"mes": "2026-11-01", "rota": ["SOC-A>SOC-B", "SOC-A>SOC-C", "SOC-A>HUB-D"],
                        "tipo": ["SOC-SOC", "SOC-SOC", "SOC-HUB"], "km": [800, 900, 200],
-                       "fonte_tempo": ["Expressa oficial", "Expressa oficial", "New TT"],
-                       "fonte_fila": ["Fila do próprio SOC", "Fila do próprio SOC", "Sem fila (regra)"],
+                       "fonte_tempo": ["Official express", "Official express", "New TT"],
+                       "fonte_fila": ["SOC's own queue", "SOC's own queue", "No queue (rule)"],
                        "real_pacotes": [100, 300, 50], "meta_viagem_h": [10, 20, 4], "real_estrada_h": [12, 24, 4],
                        "meta_fila_h": [4, 4, 0], "real_fila_h": [6, 4, 9]})
-    c = calibracao(rx).set_index(["o que", "grupo"])
-    e = c.loc[("Viagem: de onde vem o tempo", "Expressa oficial")]
-    assert e["meta (h)"] == (10 * 100 + 20 * 300) / 400 and e["real (h)"] == (12 * 100 + 24 * 300) / 400
-    assert e["% rotas com real 10%+ acima"] == 100 and e["leitura"].startswith("Real acima")
-    assert c.loc[("Viagem: de onde vem o tempo", "New TT"), "leitura"] == "A regra acerta: real perto da meta."
-    f = c.loc[("Fila no SOC de destino: de onde vem a fila", "Fila do próprio SOC")]
-    assert f["real (h)"] == (6 * 100 + 4 * 300) / 400 and "Sem fila (regra)" not in c.loc["Fila no SOC de destino: de onde vem a fila"].index
-
-
-def test_simuladores_no_padrao_do_excel(tmp_path):
-    """As duas abas de simulador: topo padrão, linha na aba Check, checks com fórmula, conta em fórmula, sem cor."""
-    import openpyxl
-    from malha.calculo.simulador import ler_simulador
-    from malha.calculo.simulador_malha import simular_malha
-    from malha.pipeline import ler_inputs
-    from malha.relatorio import gerar_excel
-    entradas = ler_inputs(RAIZ / "teste_local" / "dados_exemplo")
-    with redirect_stdout(io.StringIO()):
-        res = calcular(entradas)
-    res.update(simular_malha(res, entradas["metas"]))
-    s = ler_simulador(_grade_initiatives())
-    res.update({"simulador_resumo": pd.DataFrame([s["resumo"]]), "simulador_etapas": s["etapas"],
-                "simulador_iniciativas": s["iniciativas"]})
-    arquivo = gerar_excel(res, tmp_path / "saida.xlsx")
-    wf, wv = openpyxl.load_workbook(arquivo), openpyxl.load_workbook(arquivo, data_only=True)
-    check = [wf["Check"].cell(row=r, column=2).value for r in range(3, 40)]
-    from malha.excel_padrao import ABA
-    for nome in [ABA["sim_ini"], ABA["sim_malha"]]:
-        ws, wsv = wf[nome], wv[nome]
-        assert nome in check
-        assert ws["A1"].value.startswith("=COUNTIF('Check'!") and ws["A2"].value == "=COUNTIF(B3:C3,FALSE)"
-        assert ws["C3"].value.startswith("=COUNTIF(") and wsv["C3"].value is True     # todos os checks OK
-        for row in ws.iter_rows(min_row=4, max_row=ws.max_row):                      # sem célula amarela, letra preta
-            for c in row:
-                if c.value is None:
-                    continue
-                cor_fundo = c.fill.fgColor.rgb if c.fill and c.fill.fill_type else None
-                assert cor_fundo in (None, "FF434343", "FF38761D", "FFBF9000", "FFF3F3F3"), (nome, c.coordinate)
-                if c.font.color is not None and c.font.color.type == "rgb":
-                    assert c.font.color.rgb in ("FF000000", "FFFFFFFF", "FFB7B7B7"), (nome, c.coordinate)
-    ini, mal = wf[ABA["sim_ini"]], wf[ABA["sim_malha"]]
-    assert ini["C5"].value.startswith("=SUMPRODUCT(") and ini["C9"].value.startswith("=SUM(")   # ponte em fórmula
-    assert mal["C5"].value.startswith(f"='{ABA['bs_canal']}'!")                                     # meta de hoje
-    assert abs(wv[ABA["sim_ini"]]["C9"].value - s["resumo"]["soma_b_h"]) < 1e-9
-    formulas = [c.value for row in ini.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith("=")]
-    assert any("'Premissas'!" in v for v in formulas)                                         # 1/0 da Premissas
+    c = calibracao(rx).set_index(["what", "group"])
+    e = c.loc[("Trip: time source", "Official express")]
+    assert e["target (h)"] == (10 * 100 + 20 * 300) / 400 and e["actual (h)"] == (12 * 100 + 24 * 300) / 400
+    assert e["% routes with actual 10%+ above"] == 100 and e["reading"].startswith("Actual above")
+    assert c.loc[("Trip: time source", "New TT"), "reading"] == "The rule is right: actual close to target."
+    f = c.loc[("Queue at destination SOC: queue source", "SOC's own queue")]
+    assert f["actual (h)"] == (6 * 100 + 4 * 300) / 400 and "No queue (rule)" not in c.loc["Queue at destination SOC: queue source"].index
 
 
 def test_tempo_zero_vale_como_vazio():

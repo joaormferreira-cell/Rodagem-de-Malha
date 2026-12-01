@@ -20,7 +20,8 @@ sys.path.insert(0, str(RAIZ / "tests"))
 
 from malha.calculo.by_step import meta_by_step  # noqa: E402
 from malha.excel_by_step import L_CAB, L_CAMINHOS, L_MES, L_SOMA, escrever_aba, preparar_abas  # noqa: E402
-from malha.excel_padrao import ABA, VALOR_PREMISSA, Formatos, escrever_check, escrever_premissas  # noqa: E402
+from malha.excel_padrao import (ABA, ABA_CHECK, ABA_PREMISSAS, VALOR_PREMISSA, Formatos, escrever_check,  # noqa: E402
+                                 escrever_premissas, ref_premissa)
 from test_by_step import _caminhos  # noqa: E402
 
 _REF = re.compile(r"(?:'([^']+)'!)?\$?([A-Z]+)\$?(\d+)")
@@ -69,7 +70,7 @@ def test_formulas_dos_checks_apontam_para_o_lugar_certo(tmp_path):
                     else:
                         assert sorted(rotulo[r] for r, _ in cels) == sorted(chaves), (a.nome, chk["texto"])
                     for r, coluna in cels:   # bloco de pedidos/dia, mesmo mês
-                        assert ws_v[f"{coluna}{L_CAB + 1}"].value == "Pedidos/dia"
+                        assert ws_v[f"{coluna}{L_CAB + 1}"].value == "Orders/day"
                         assert ws_v[f"{coluna}{L_MES + 1}"].value == ws_v.cell(row=L_MES + 1,
                                                                                column=a.col(k, 0) + 1).value
 
@@ -77,8 +78,8 @@ def test_formulas_dos_checks_apontam_para_o_lugar_certo(tmp_path):
                     return sum(ws_v[f"{c}{r}"].value or 0 for r, c in _celulas(lado))
 
                 x, y = valor(esq), valor(dir_)
-                refeito = abs(x - y) <= wb_v["Premissas"]["C5"].value * max(1, abs(x), abs(y))
-                assert "'Premissas'!$C$5" in formula   # tolerância vem da aba Premissas, não digitada
+                refeito = abs(x - y) <= wb_v[ABA_PREMISSAS]["C5"].value * max(1, abs(x), abs(y))
+                assert f"'{ABA_PREMISSAS}'!$C$5" in formula   # tolerância vem da aba Premissas, não digitada
                 assert ws_v.cell(row=chk["linha"] + 1, column=a.col(k, 1) + 1).value == refeito
 
 
@@ -103,15 +104,15 @@ def test_totais_e_cruzamento_entre_abas(tmp_path):
     formula = wb_f[antiga.nome].cell(row=antiga.checks[i]["linha"] + 1, column=antiga.col(0, 1) + 1).value
     assert f"'{ABA['bs_br']}'!" in formula and all(antiga.ok[(i, k)] for k in range(len(antiga.meses)))
     # aba Check: uma linha por aba (='Aba'!A2=0); A1 = nº de FALSE
-    ws = wb_f["Check"]
+    ws = wb_f[ABA_CHECK]
     assert ws["A1"].value.startswith("=COUNTIF(") and [ws.cell(row=3 + j, column=2).value for j in range(4)] == \
         [a.nome for a in abas]
     assert ws["C3"].value == f"='{abas[0].nome}'!A2=0"
     # pedidos de cada step = SUMIFS na base verde (nada digitado na aba), recorte vindo da aba Premissas
     a = por_nome[ABA["bs_antigo_br"]]
     formula = wb_f[a.nome].cell(row=a.linha_de["bwt_apt_paid_to_dropoff"] + 1, column=a.col_ped(0) + 1).value
-    assert formula.startswith("=SUMIFS('raw_steps_antigos'!") and "'Premissas'!$C$" in formula
-    assert wb_v["Premissas"]["C9"].value == VALOR_PREMISSA["rota_br"]
+    assert formula.startswith(f"=SUMIFS('{ABA['raw_antiga']}'!") and f"'{ABA_PREMISSAS}'!$C$" in formula
+    assert wb_v[ABA_PREMISSAS][ref_premissa("rota_br").split("!")[1].replace("$", "")].value == VALOR_PREMISSA["rota_br"]
 
 
 def test_excel_inteiro_no_padrao(tmp_path):
@@ -126,14 +127,16 @@ def test_excel_inteiro_no_padrao(tmp_path):
     cor = lambda c: ("FF" + COR[c][1:]).upper()
     abas = {ws.title: ws for ws in wb.worksheets}
     assert wb.sheetnames[:4] == [ABA["leia_me"], ABA_CHECK, ABA["checagens"], ABA["premissas"]]   # comece aqui
-    assert wb.sheetnames.index("META >>") < wb.sheetnames.index(ABA["resumo"]) < wb.sheetnames.index("BASES >>")
+    assert not any(n.endswith(">>") for n in wb.sheetnames)                             # sem aba divisória
+    assert wb.sheetnames.index(ABA["bs_br"]) < wb.sheetnames.index(ABA["raw_meta"])     # output antes dos inputs
+    assert set(wb.sheetnames) <= set(ABA.values())                                      # só as abas do padrão
     assert abas[ABA_CHECK].sheet_properties.tabColor.rgb == cor("aba_check")
-    assert abas["Premissas"].sheet_properties.tabColor.rgb == cor("aba_premissa")
-    assert abas["raw_meta_by_step"].sheet_properties.tabColor.rgb == cor("aba_input")
-    assert abas[ABA["resumo"]].sheet_properties.tabColor is None                       # modelo/output: aba sem cor
+    assert abas[ABA["premissas"]].sheet_properties.tabColor.rgb == cor("aba_premissa")
+    assert abas[ABA["raw_meta"]].sheet_properties.tabColor.rgb == cor("aba_input")
+    assert abas[ABA["bs_br"]].sheet_properties.tabColor.rgb == "FF674EA7"              # output: aba roxa
     no_check = [abas[ABA_CHECK].cell(row=r, column=2).value for r in range(3, 3 + 40)]
     for nome, ws in abas.items():
-        if nome in (ABA["leia_me"], ABA_CHECK) or nome.endswith(">>") or nome.startswith("Simulador"):
+        if nome in (ABA["leia_me"], ABA_CHECK) or nome.endswith(">>"):
             continue
         assert nome in no_check, nome                                             # toda aba tem linha na Check
         assert ws["A1"].value.startswith(f"=COUNTIF('{ABA_CHECK}'!"), nome       # indicador geral
@@ -143,7 +146,7 @@ def test_excel_inteiro_no_padrao(tmp_path):
                 if c.value is None or c.font is None or c.font.color is None or c.font.color.type != "rgb":
                     continue
                 assert c.font.color.rgb in ("FF000000", "FFFFFFFF", cor("check")), (nome, c.coordinate, c.font.color.rgb)
-        if nome.startswith("By Step") and nome != ABA["bs_canal"]:
+        if nome in (ABA["bs_br"], ABA["bs_spm"], ABA["bs_antigo_br"], ABA["bs_antigo_spm"]):
             continue
         for col in range(2, ws.max_column + 1):                                  # coluna de fórmula = fórmula
             cab = ws.cell(row=4, column=col)
@@ -163,12 +166,35 @@ def test_bordas_no_padrao(tmp_path):
         resultados = calcular(ler_inputs(RAIZ / "teste_local" / "dados_exemplo"))
     wb = openpyxl.load_workbook(gerar_excel(resultados, tmp_path / "saida.xlsx"))
     rgb = lambda c: ("FF" + COR[c][1:]).upper()
-    ws = wb[ABA["resumo"]]
+    ws = wb[ABA["raw_antiga"]]
     assert ws["B5"].border.bottom.color.rgb in (rgb("linha"), rgb("total_linha"))     # toda linha tem fio embaixo
     assert ws["E5"].border.left.color.rgb == rgb("separador")                          # rótulos | números
     assert ws["B4"].border.bottom.color.rgb == rgb("cab_borda")                        # cabeçalho: borda branca
-    brasil = [r for r in range(5, ws.max_row + 1) if ws.cell(row=r, column=4).value == "BRASIL"]
-    assert brasil and all(ws.cell(row=r, column=2).border.bottom.color.rgb == rgb("total_linha") for r in brasil)
     bs = wb[ABA["bs_antigo_br"]]
     assert bs.cell(row=L_CAM + 1, column=2).border.bottom.color.rgb == rgb("total_linha")   # fecha os totais
     assert bs.cell(row=L_CAM + 2, column=2).border.bottom.color.rgb == rgb("linha")
+
+
+def test_readme_bwt_por_mes_na_base_antiga(tmp_path):
+    """README: BWT Brasil por mês = SUMIFS na raw_legacy_steps (TOTAL paths, BR - BR); valor gravado = conta."""
+    from malha.pipeline import calcular, ler_inputs
+    from malha.relatorio import gerar_excel
+    with redirect_stdout(io.StringIO()):
+        resultados = calcular(ler_inputs(RAIZ / "teste_local" / "dados_exemplo"))
+    arquivo = gerar_excel(resultados, tmp_path / "saida.xlsx")
+    wf, wv = openpyxl.load_workbook(arquivo), openpyxl.load_workbook(arquivo, data_only=True)
+    raw = wv[ABA["raw_antiga"]]
+    tot = {}
+    for r in range(5, raw.max_row + 1):
+        if raw.cell(r, 3).value == VALOR_PREMISSA["rota_br"] and raw.cell(r, 4).value == VALOR_PREMISSA["total_antiga"]:
+            tot[raw.cell(r, 2).value] = (raw.cell(r, 5).value or 0, raw.cell(r, 6).value or 0)
+    capa_f, capa_v = wf[ABA["leia_me"]], wv[ABA["leia_me"]]
+    vistos = 0
+    for r in range(7, 7 + len(tot)):
+        mes = capa_v.cell(r, 2).value
+        ped, hor = tot[mes]
+        assert capa_f.cell(r, 4).value.startswith("=IF(") and f"'{ABA['raw_antiga']}'!" in capa_f.cell(r, 4).value
+        assert abs(capa_v.cell(r, 3).value - ped) < 1e-6 and abs(capa_v.cell(r, 4).value - hor / ped) < 1e-9
+        assert abs(capa_v.cell(r, 5).value - hor / ped / 24) < 1e-9
+        vistos += 1
+    assert vistos == len(tot) > 0

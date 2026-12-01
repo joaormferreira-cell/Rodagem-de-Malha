@@ -21,93 +21,104 @@ import numpy as np
 import pandas as pd
 from xlsxwriter.utility import xl_col_to_name, xl_rowcol_to_cell
 
+from .configuracao import premissas
+
+
+def _premissa(secao, chave, padrao):
+    return premissas().get(secao, {}).get(chave, padrao)
+
 # ---------------- nomes das abas e arquitetura do arquivo (um lugar só) ----------------
 ABA = {
-    "leia_me": "Leia-me", "check": "Check", "checagens": "Check - Rodagem", "premissas": "Premissas",
-    "resumo": "Resumo BWT", "bs_br": "By Step BR", "bs_spm": "By Step SPM", "bs_canal": "By Step por canal",
-    "bs_antigo_br": "By Step antigo BR", "bs_antigo_spm": "By Step antigo SPM", "variacao": "Variação mês a mês",
-    "responsaveis": "Variação - responsáveis",
-    "tres_visoes": "Meta x Initiatives x Real", "ponte": "Real x Meta - por etapa",
-    "onde_atacar": "Real x Meta - top rotas e SOCs", "regra": "Real x Meta - por regra",
-    "rotas_x_real": "Real x Meta - rotas", "meta_x_real": "Real x Meta - detalhe",
-    "sim_ini": "Simulador - Iniciativas", "sim_malha": "Simulador - Malha",
-    "rotas": "Rotas - Meta", "raw_meta": "raw_meta_by_step", "raw_antiga": "raw_steps_antigos",
+    "leia_me": "README", "check": "Checks", "checagens": "Run Checks", "premissas": "Assumptions",
+    "bs_br": "By Step BR", "bs_spm": "By Step SPM",
+    "bs_antigo_br": "Legacy Steps BR", "bs_antigo_spm": "Legacy Steps SPM", "rodagem_x_targets": "Run vs BWT Targets",
+    "tempo_estacao": "Station Times", "fatores_targets": "Target Factors", "curva": "New SOC Curve",
+    "curva_base": "New SOC Curve - Data", "raw_meta": "raw_by_step", "raw_antiga": "raw_legacy_steps",
 }
-# ordem do arquivo: resposta primeiro (meta), depois diagnóstico, simulação e as bases; divisória antes de cada seção
+# Ordem do arquivo ("Do it right"): comece aqui → output → modelo → inputs. Sem aba divisória: a cor da aba agrupa
+# e o README tem o índice. (divisória, descrição da seção, abas, tipo da seção → cor da aba em COR_SECAO)
 SECOES = [
-    (None, "Comece aqui", ["leia_me", "check", "checagens", "premissas"]),
-    ("META >>", "A meta de BWT da Rodagem: total e por etapa",
-     ["resumo", "bs_br", "bs_spm", "bs_canal", "bs_antigo_br", "bs_antigo_spm", "variacao", "responsaveis"]),
-    ("REAL x META >>", "Onde o realizado está longe da meta, e por quê",
-     ["tres_visoes", "ponte", "onde_atacar", "regra", "rotas_x_real", "meta_x_real"]),
-    ("SIMULADORES >>", "E se...? Mude uma premissa e veja a meta recalcular", ["sim_ini", "sim_malha"]),
-    ("BASES >>", "Números que vêm prontos da rodagem (inputs das contas)", ["rotas", "raw_meta", "raw_antiga"]),
+    (None, "Start here", ["leia_me", "check", "checagens", "premissas"], None),
+    (None, "Output - BWT target",
+     ["bs_br", "bs_spm", "bs_antigo_br", "bs_antigo_spm", "rodagem_x_targets"], "output"),
+    (None, "Model - how the target is built", ["tempo_estacao", "fatores_targets", "curva"], "model"),
+    (None, "Inputs - data that comes ready from the run", ["curva_base", "raw_meta", "raw_antiga"], "input"),
 ]
+COR_SECAO = {"output": "#674EA7", "model": None, "input": "#38761D"}   # roxo, sem cor, verde
+COR_ABA_FIXA = {"check": "#BF9000", "checagens": "#BF9000", "premissas": "#1157CE", "leia_me": None}
 PERGUNTA = {
-    "leia_me": "O que tem no arquivo e como navegar",
-    "check": "Todos os checks do arquivo fecham? (A1 = 0 é tudo certo)",
-    "checagens": "Os inputs e os resultados da rodagem passaram nas conferências?",
-    "premissas": "Quais premissas as fórmulas e os checks usam?",
-    "resumo": "Qual o BWT meta por mês, canal e região?",
-    "bs_br": "Qual a meta de cada etapa da By Step (SPX D2D + FF D2D, BR > BR)?",
-    "bs_spm": "Qual a meta de cada etapa da By Step (SPX D2D + FF D2D, SPM > SPM)?",
-    "bs_canal": "Qual a meta de cada etapa por canal (SPX D2D e Fulfillment)?",
-    "bs_antigo_br": "A mesma meta no formato do output antigo (steps bwt_*, BR > BR)",
-    "bs_antigo_spm": "A mesma meta no formato do output antigo (steps bwt_*, SPM > SPM)",
-    "variacao": "Por que cada step mudou de um mês para o outro (o tempo da estação mudou ou o volume mudou)?",
-    "responsaveis": "Quais estações e rotas fizeram o BWT subir ou cair, quanto cada uma e de onde vem o número?",
-    "tres_visoes": "Meta da Rodagem x meta da Initiatives x realizado, etapa por etapa",
-    "ponte": "Quanto cada etapa precisa cair do real até a meta, e por quê?",
-    "onde_atacar": "Quais rotas e SOCs mais puxam o BWT para cima?",
-    "regra": "A regra que dá o tempo da meta erra sempre para o mesmo lado?",
-    "rotas_x_real": "Meta x real de cada rota (estrada e fila)",
-    "meta_x_real": "Meta x real de cada etapa, em todos os recortes da By Step",
-    "sim_ini": "E se uma iniciativa da Initiatives não sair?",
-    "sim_malha": "E se mudar a fila de um SOC, a viagem de uma rota ou a rota virar expressa?",
-    "rotas": "Tempo de viagem, fila, saída e veículos de cada rota da meta",
-    "raw_meta": "Base da meta por mês × canal × rota macro × etapa da By Step",
-    "raw_antiga": "Base da meta nos steps do software antigo, por mês e recorte",
+    "leia_me": "What is in this file and how to navigate it",
+    "check": "Do all checks in the file pass? (A1 = 0 means all good)",
+    "checagens": "Did the inputs and results of the run pass the quality checks?",
+    "premissas": "Which assumptions do the formulas and checks use?",
+    "bs_br": "What is the target of each By Step leg (SPX D2D + FF D2D or one channel, BR > BR)?",
+    "bs_spm": "What is the target of each By Step leg (SPX D2D + FF D2D or one channel, SPM > SPM)?",
+    "bs_antigo_br": "Same target in the legacy output format (bwt_* steps, BR > BR)",
+    "bs_antigo_spm": "Same target in the legacy output format (bwt_* steps, SPM > SPM)",
+    "rodagem_x_targets": "Does the run follow the direction of BWT Targets month by month, and if not, why?",
+    "tempo_estacao": "Where does each station's time come from (base-month actual) and what is it each month?",
+    "fatores_targets": "BWT Targets factor of each month (month target / base-month actual), Brazil and by route",
+    "curva": "How much slower is a new SOC, by age (curve from actual times)?",
+    "curva_base": "Curve data: each new SOC's time / average of the old SOCs, month by month",
+    "raw_meta": "Target base by month x channel x macro route x By Step leg",
+    "raw_antiga": "Target base in the legacy steps, by month and cut",
 }
 ABA_CHECK, ABA_PREMISSAS = ABA["check"], ABA["premissas"]
 L_CHECK, L_CAB, L_DADOS = 2, 3, 4          # linhas 3, 4 e 5 do Excel
 MAX_ABAS_CHECK = 60
 COR = {"aba_check": "#BF9000", "aba_checagens": "#7F6000", "aba_input": "#38761D", "aba_premissa": "#1157CE",
        "cab_input": "#38761D", "cab_formula": "#434343", "cab_premissa": "#1157CE", "cab_check": "#BF9000",
-       "faixa": "#666666", "mes": "#D8D8D8", "total": "#F3F3F3", "check": "#B7B7B7", "falso": "#990000",
-       "nota": "#B7B7B7",
+       "faixa": "#666666", "seletor": "#D9EAD3",   # seletor (célula que o usuário escolhe): verde claro
+       "mes": "#D8D8D8", "total": "#F3F3F3", "check": "#000000", "falso": "#000000",
+       "nota": "#000000",   # letra sempre preta ("Do it right"): FALSE fica em negrito, sem cor
        # bordas: fio claro embaixo de cada linha, fio cinza no início de bloco, fio escuro embaixo de total,
        # borda branca entre as células do cabeçalho (como nas abas Target/Targets das planilhas do time)
        "linha": "#EFEFEF", "separador": "#999999", "total_linha": "#666666", "cab_borda": "#FFFFFF"}
 TOL = 1e-9   # para decidir se a fórmula reproduz o número da rodagem
 
 PREMISSAS = [  # (chave, premissa, valor, formato, onde é usada)
-    ("tolerancia", "Tolerância dos checks (relativa)", 1e-6, "0.0E+00",
-     "Checks que comparam dois números: |a − b| ≤ tolerância × MAX(1; |a|; |b|)"),
-    ("horas_dia", "Horas por dia", 24, "0", "BWT em dias (Resumo e abas de BWT por step)"),
-    ("max_etapa_h", "Máximo de horas numa etapa", 240, "#,##0", "Check de valor das abas Meta By Step e BWT por step"),
-    ("max_bwt_h", "Máximo de BWT total (h)", 720, "#,##0", "Check de valor do Resumo"),
-    ("rota_br", "Recorte Brasil (rota macro da By Step)", "BR - BR", "@",
-     "Filtro das fórmulas das abas BWT por etapa BR, BWT by step antiga BR e Meta By Step"),
-    ("rota_spm", "Recorte SPM (rota macro da By Step)", "SPM - SPM", "@",
-     "Filtro das fórmulas das abas BWT por etapa SPM e BWT by step antiga SPM"),
-    ("total_by_step", "Linha de total na base da By Step", "FLOW BWT TOT", "@",
-     "Pedidos/dia e horas do recorte nas abas BWT por etapa"),
-    ("total_antiga", "Linha de total na base dos steps antigos", "TOTAL caminhos", "@",
-     "Pedidos/dia e horas do recorte nas abas BWT by step antiga"),
-    ("regiao_brasil", "Linha Brasil no Resumo", "BRASIL", "@", "Resumo: linha Brasil = soma das regiões"),
-    ("ponte_resto", "Diferença aceita na Ponte sem linha de resto (h)", 0.05, "0.00",
-     "Check 'fecha?' da Ponte do BWT (a rodagem só mostra a linha de resto acima disso)"),
-    ("nivel_erro", "Nível de checagem que para a rodagem", "ERRO", "@", "Check da aba Checagens"),
-    ("ligada", "Valor que liga (simuladores)", 1, "0",
-     "'Ligada?' do Simulador de iniciativas e 'Virar expressa?' do Simulador de malha"),
-    ("desligada", "Valor que desliga (simuladores)", 0, "0", "'Ligada?' do Simulador de iniciativas"),
-    ("var_max_h", "Variação mês a mês que pede explicação (h)", 1.0, "0.00",
-     "Aba Variação mês a mês: step que mudou mais que isso (em horas) fica marcado"),
-    ("var_max_pct", "Variação mês a mês que pede explicação (%)", 0.15, "0%",
-     "Aba Variação mês a mês: step que mudou mais que isso (em %) fica marcado"),
-    ("var_min_share", "% mínimo de pedidos no step para marcar", 0.01, "0.0%",
-     "Aba Variação mês a mês: step com menos pedidos que isso não é marcado (evita ruído)"),
+    ("tolerancia", "Check tolerance (relative)", 1e-6, "0.0E+00",
+     "Checks that compare two numbers: |a − b| ≤ tolerance × MAX(1; |a|; |b|)"),
+    ("horas_dia", "Hours per day", 24, "0", f"BWT in days ({ABA['leia_me']} and By Step tabs)"),
+    ("max_bwt_h", "Maximum total BWT (h)", 720, "#,##0", "Value check of the hour columns (h) of the table tabs"),
+    ("rota_br", "Brazil cut (By Step macro route)", "BR - BR", "@",
+     f"Filter in the formulas of the {ABA['bs_br']} and {ABA['bs_antigo_br']} tabs"),
+    ("rota_spm", "SPM cut (By Step macro route)", "SPM - SPM", "@",
+     f"Filter in the formulas of the {ABA['bs_spm']} and {ABA['bs_antigo_spm']} tabs"),
+    ("total_by_step", "Total row in the By Step data", "FLOW BWT TOT", "@",
+     "Orders/day and hours of the cut in the By Step tabs"),
+    ("total_antiga", "Total row in the legacy steps data", "TOTAL paths", "@",
+     "Orders/day and hours of the cut in the Legacy Steps tabs"),
+    ("nivel_erro", "Check level that stops the run", "ERROR", "@", f"Check of the {ABA['checagens']} tab"),
+    ("max_pct", "Maximum of a percentage", 1, "0%",
+     "Value check (row 3) of the % columns: between 0% and this value"),
+    # modo real × BWT Targets (mesmos valores de malha/config/premissas.toml)
+    ("uso_estacoes", f"Row of the stations and queue factor ({ABA['fatores_targets']} tab)",
+     "Stations and queue (Brazil)", "@",
+     f"{ABA['tempo_estacao']}: month time = starting point × factor of this row in the month"),
+    ("uso_fbs", f"Row of the FBS processing factor ({ABA['fatores_targets']} tab)", "FBS processing (Brazil)",
+     "@", f"{ABA['tempo_estacao']}: FBS processing row"),
+    ("idade_maduro", "Month of life in which a new SOC becomes mature", 8, "0",
+     f"{ABA['tempo_estacao']} and {ABA['curva']}: from the 8th month on, the age factor is 1.0"),
+    ("arred_curva", "Rounding of the new SOC curve factor",
+     float(_premissa("soc_novo", "arredondamento", 0.1)), "0.0", f"{ABA['curva']}: factor = rounded ratio"),
+    ("min_socs_curva", "Minimum number of SOCs in an age group",
+     int(_premissa("soc_novo", "min_socs_por_grupo", 3)), "0",
+     f"{ABA['curva']}: a group with fewer SOCs keeps the assumption factor"),
+    ("tol_direcao", "Minimum Targets change for the direction check",
+     float(_premissa("targets", "tolerancia_direcao", 0.01)), "0.0%",
+     f"{ABA['rodagem_x_targets']}: a month in which Targets changes less than this is left out of the direction check"),
+    # seletor de canal das abas By Step BR/SPM (as três opções ficam juntas: são a lista do seletor)
+    ("canal_todos", "Channel selector: all channels", "All", "@",
+     f"{ABA['bs_br']} and {ABA['bs_spm']}: option of the Channel selector (cell C4) that adds up every channel"),
+    ("canal_d2d", "Channel selector: SPX D2D", "SPX D2D", "@",
+     f"{ABA['bs_br']} and {ABA['bs_spm']}: option of the Channel selector = value of spx_channel in {ABA['raw_meta']}"),
+    ("canal_ff", "Channel selector: SPX Fulfillment", "SPX Fulfillment", "@",
+     f"{ABA['bs_br']} and {ABA['bs_spm']}: option of the Channel selector = value of spx_channel in {ABA['raw_meta']}"),
+    ("canal_coringa", "Wildcard that matches every channel in SUMIFS", "*", "@",
+     f"{ABA['bs_br']} and {ABA['bs_spm']}: spx_channel criterion of the SUMIFS when the selector is 'All'"),
 ]
+OPCOES_CANAL = ["canal_todos", "canal_d2d", "canal_ff"]   # lista do seletor (linhas seguidas na aba Premissas)
 VALOR_PREMISSA = {chave: valor for chave, _, valor, _, _ in PREMISSAS}
 
 
@@ -185,6 +196,30 @@ def realcar_falso(ws, f, l1, c1, l2, c2):
 
 
 # ---------------- tabela padrão ----------------
+# coluna de variação/diferença pode ser negativa ou passar do teto: fica só com o check de erro
+_VARIACAO = re.compile(r"Δ|varia|diferen|efeito|delta|gap|erro|ganho|redu|contribu|impacto|saldo|ajuste|a mais|a menos|porque|"
+                       r"\bdif\b|−|change|difference|effect|error|gain|reduc|contribut|impact|balance|adjust|more|less|"
+                       r"why|\bvs\b|\bdiff\b", re.I)
+
+
+def _faixa_plausivel(c):
+    """
+    Faixa do check de valor da coluna (linha 3): chave da premissa do teto (horas ou %), "" (só não pode ser
+    negativo) ou None (sem check de faixa: data, texto, check ou coluna de variação/diferença).
+    """
+    if c.data or c.tipo not in ("input", "formula") or c.fmt in (None, "@") or "yy" in c.fmt:
+        return None
+    if _VARIACAO.search(f"{c.titulo} {c.campo or ''}"):
+        return None
+    if c.fmt.endswith("%"):
+        return "max_pct"
+    if re.search(r"real|actual", c.titulo, re.I):   # realizado: recorte pequeno pode ter valor extremo; só não pode ser negativo
+        return ""
+    if "(h)" in c.titulo:   # teto único de horas: uma viagem longa (ex.: barco para Manaus) passa de 240h
+        return "max_bwt_h"
+    return ""
+
+
 @dataclass
 class Coluna:
     """
@@ -306,10 +341,17 @@ class Tabela:
             campo = c.campo or c.titulo
             modelo = c.check
             if modelo == "auto":
-                if c.tipo == "input" and not c.data:
-                    modelo = "=AND(SUMPRODUCT(--ISERROR({R}))=0,COUNTIF({R},\"<0\")=0)"
-                    nums = [v for v in self._serie(campo) if isinstance(v, (int, float)) and not isinstance(v, bool)]
-                    valor = all(v >= 0 for v in nums)
+                teto = _faixa_plausivel(c)
+                nums = [v for v in self._serie(campo) if isinstance(v, (int, float)) and not isinstance(v, bool)]
+                if teto is not None:
+                    # sem erro, sem negativo e, quando a unidade tem teto (h, %), até o máximo da aba Premissas
+                    regra_teto = f',COUNTIF({{R}},">"&{{P:{teto}}})=0' if teto else ""
+                    modelo = "=AND(SUMPRODUCT(--ISERROR({R}))=0,COUNTIF({R},\"<0\")=0" + regra_teto + ")"
+                    maximo = VALOR_PREMISSA[teto] if teto else float("inf")
+                    valor = all(0 <= v <= maximo + TOL for v in nums)
+                elif c.tipo == "input" and not c.data:
+                    modelo = "=SUMPRODUCT(--ISERROR({R}))=0"
+                    valor = True
                 elif c.tipo == "formula":
                     modelo, valor = "=SUMPRODUCT(--ISERROR({R}))=0", True
                 elif c.tipo == "check":
@@ -387,12 +429,12 @@ def _igual(a, b):
 def escrever_premissas(livro, f, mestre):
     ws = livro.add_worksheet(ABA_PREMISSAS)
     n = len(PREMISSAS)
-    topo(ws, f, mestre, "Premissas usadas nas fórmulas e nos checks do arquivo (mudar aqui muda todas as contas).",
-         "Fonte: Rodagem de Malha 2.0 (valores padrão da ferramenta)", 0, faixa(L_CHECK, 1, L_CHECK, 3),
+    topo(ws, f, mestre, "Assumptions used by the formulas and checks in this file (changing a value here changes every calculation).",
+         "Source: Rodagem de Malha 2.0 (tool default values)", 0, faixa(L_CHECK, 1, L_CHECK, 3),
          COR["aba_premissa"])
     ws.write_formula(L_CHECK, 2, f"=COUNTBLANK({faixa(L_DADOS, 2, L_DADOS + n - 1, 2)})=0", f.check(), True)
     realcar_falso(ws, f, L_CHECK, 1, L_CHECK, 3)
-    ws.write_row(L_CAB, 1, ["Premissa", "Valor", "Onde é usada"], f.cabecalho(COR["cab_premissa"]))
+    ws.write_row(L_CAB, 1, ["Assumption", "Value", "Where it is used"], f.cabecalho(COR["cab_premissa"]))
     caixa = {"border": 1, "border_color": COR["separador"], "align": "center"}   # valor que se pode mudar: caixa
     for i, (_, nome, valor, fmt, uso) in enumerate(PREMISSAS):
         ws.write(L_DADOS + i, 1, nome, f.dado())
@@ -419,8 +461,8 @@ def escrever_check(livro, f, abas, mestre):
     ws.write_formula(0, 0, f"=COUNTIF(C3:C{3 + MAX_ABAS_CHECK},FALSE)", f(bold=True, align="center"), mestre)
     ws.conditional_format(0, 0, 0, 0, {"type": "cell", "criteria": ">", "value": 0,
                                        "format": f(bold=True, font_color=COR["falso"])})
-    ws.write(0, 1, "Check: uma linha por aba. A1 = nº de abas com algum check FALSE (0 = tudo certo).", f(italic=True))
-    ws.write_row(1, 1, ["Aba", "Check", "O que confere"], f.cabecalho(COR["cab_check"]))
+    ws.write(0, 1, "Checks: one row per tab. A1 = number of tabs with a FALSE check (0 = all good).", f(italic=True))
+    ws.write_row(1, 1, ["Tab", "Check", "What it checks"], f.cabecalho(COR["cab_check"]))
     for i, (nome, ok, o_que) in enumerate(abas):
         ws.write_url(2 + i, 1, f"internal:'{nome}'!A1", f.dado(underline=1), string=nome)
         ws.write_formula(2 + i, 2, f"='{nome}'!A2=0", f.dado(italic=True, font_color=COR["check"], align="center"),

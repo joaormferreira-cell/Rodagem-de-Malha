@@ -32,7 +32,7 @@ def _onde(c, step):
     """Estação ou rota de cada caminho naquele step (é onde está o tempo da meta)."""
     s = lambda col: c[col].fillna("").astype(str).str.replace("(XD)", "", regex=False)
     if step in _UNICO:
-        return pd.Series("Brasil (valor único)", index=c.index)
+        return pd.Series("Brazil (single value)", index=c.index)
     if step == "bwt_pickup_to_received":
         return s("FMH").where(s("FMH") != "", s("SOC1"))
     if step in ("bwt_fbs_processing", "bwt_fmh_received_to_packed", "bwt_fmh_packed_to_transporting"):
@@ -61,7 +61,7 @@ def _onde(c, step):
 
 
 def _br(x):
-    return f"{x:+.2f}".replace(".", ",")
+    return f"{x:+.2f}"
 
 
 def _texto(tempo, volume, t):
@@ -69,18 +69,18 @@ def _texto(tempo, volume, t):
     partes = []
     ef = (t.h1 - t.h0) * t.w1
     top = ef[ef.abs() >= 0.05].sort_values(key=abs, ascending=False)
-    lista = "; ".join(f"{o} {t.h0[o]:.1f}→{t.h1[o]:.1f}h ({t.w1[o]:.1%} do volume)".replace(".", ",")
+    lista = "; ".join(f"{o} {t.h0[o]:.1f}→{t.h1[o]:.1f}h ({t.w1[o]:.1%} of volume)"
                       for o in top.head(3).index)
     if not lista and abs(tempo) >= 0.05:
         subiu, caiu = int((t.h1 > t.h0 + 1e-9).sum()), int((t.h1 < t.h0 - 1e-9).sum())
-        lista = f"espalhado: o tempo subiu em {subiu} e caiu em {caiu} de {len(t)} estações/rotas"
-    partes.append(f"Tempo {_br(tempo)}h" + (f": {lista}" if lista else ""))
+        lista = f"spread out: time went up in {subiu} and down in {caiu} of {len(t)} stations/routes"
+    partes.append(f"Time {_br(tempo)}h" + (f": {lista}" if lista else ""))
     ef = t.h0 * (t.w1 - t.w0)
     top = ef[ef.abs() >= 0.05].sort_values(key=abs, ascending=False)
-    lista = "; ".join(f"{o} {t.w0[o]:.1%}→{t.w1[o]:.1%} do volume ({t.h0[o]:.1f}h)".replace(".", ",")
+    lista = "; ".join(f"{o} {t.w0[o]:.1%}→{t.w1[o]:.1%} of volume ({t.h0[o]:.1f}h)"
                       for o in top.head(2).index)
     if not lista and abs(volume) >= 0.05:
-        lista = f"espalhado: o volume mudou de lugar entre {int((t.w1 != t.w0).sum())} estações/rotas"
+        lista = f"spread out: volume shifted between {int((t.w1 != t.w0).sum())} stations/routes"
     partes.append(f"Volume {_br(volume)}h" + (f": {lista}" if lista else ""))
     return " · ".join(partes)
 
@@ -172,7 +172,7 @@ def _nome_aba(chave):
 
 
 def _h1(x):
-    return f"{x:.1f}h".replace(".", ",")
+    return f"{x:.1f}h"
 
 
 def _origem_estacao(step, onde, mes, propria, primeiro_mes=None):
@@ -181,34 +181,34 @@ def _origem_estacao(step, onde, mes, propria, primeiro_mes=None):
         return ""
     abas = " / ".join(_nome_aba(k) for k in chaves)
     if chaves[0] in _VALOR_UNICO:
-        return f"{abas} (valor único Brasil)"
+        return f"{abas} (single value, Brazil)"
     codigo = re.sub(r"-X$", "", onde)
     valores = [propria.get((k, mes, codigo)) for k in chaves]
     valores = [v for v in valores if v is not None]
     if valores:
-        return f"{abas}: meta própria ({_h1(valores[0])})"
+        return f"{abas}: own target ({_h1(valores[0])})"
     from .bwt import fator_soc_novo
     fator = fator_soc_novo(codigo, mes, primeiro_mes) if chaves[0] in ("meta_4_0", "meta_4_2") else 1.0
     if fator != 1.0:
-        vezes = f"{fator:.1f}".replace(".", ",")
-        return f"{abas}: SOC sem meta própria → média do mês da aba × {vezes} (curva de SOC novo)"
-    return f"{abas}: estação sem meta própria → média do mês da aba"
+        vezes = f"{fator:.1f}"
+        return f"{abas}: SOC with no own target → tab month average × {vezes} (new SOC curve)"
+    return f"{abas}: station with no own target → tab month average"
 
 
 def _origem_rota(rota, mes, rotas_mes):
     r = rotas_mes.get((mes, rota))
     if r is None:
-        return "rota fora da lista de rotas do mês (cálculo por km)"
+        return "route not in the month's route list (km formula)"
     km, tt, fila = r.get("Distance"), r.get("TT with Express"), r.get("TT Queue and Unloading")
-    partes = [str(r.get("fonte_tt", "") or "fonte da viagem não informada")]
+    partes = [str(r.get("fonte_tt", "") or "trip source not informed")]
     if km is not None and pd.notna(km):
-        partes.append(f"{km:,.0f} km".replace(",", "."))
+        partes.append(f"{km:,.0f} km")
     if tt is not None and pd.notna(tt):
-        partes.append(f"viagem {tt:.1f}h".replace(".", ","))
+        partes.append(f"trip {tt:.1f}h")
     if fila is not None and pd.notna(fila) and fila > 0:
-        partes.append(f"fila {fila:.1f}h ({r.get('fonte_fila', '')})".replace(".", ","))
+        partes.append(f"queue {fila:.1f}h ({r.get('fonte_fila', '')})")
     elif (tt is None or pd.isna(tt)) and pd.notna(r.get("TTFinal")):
-        partes.append(f"tempo total {r['TTFinal']:.1f}h".replace(".", ","))
+        partes.append(f"total time {r['TTFinal']:.1f}h")
     return " · ".join(partes)
 
 
@@ -263,20 +263,20 @@ def responsaveis(caminhos, rotas, metas_estacao, primeiro_mes=None):
                 grande = (t.ef_t.abs() + t.ef_v.abs()) >= MIN_EFEITO_H
                 for o, e in t[grande].iterrows():
                     if novo[o]:
-                        causa = "entrou no mês (estação/rota nova nos caminhos)"
+                        causa = "entered in the month (new station/route in the paths)"
                     elif saiu[o]:
-                        causa = "saiu no mês (não aparece mais nos caminhos)"
+                        causa = "left in the month (no longer in the paths)"
                     elif abs(e.ef_t) >= abs(e.ef_v):
-                        causa = "o tempo da rota mudou" if rota_step else "a meta da estação mudou"
+                        causa = "the route time changed" if rota_step else "the station target changed"
                     else:
-                        causa = "o volume mudou de lugar"
+                        causa = "the volume shifted"
                     if rota_step:
                         antes, depois = _origem_rota(o, m0, rotas_mes), _origem_rota(o, m1, rotas_mes)
                     else:
                         antes = _origem_estacao(step, o, m0, propria, primeiro_mes)
                         depois = _origem_estacao(step, o, m1, propria, primeiro_mes)
                     linhas.append({"recorte": rota_nome, "mes0": m0, "mes1": m1, "leg": leg, "step": step,
-                                   "status": status, "onde": o, "tipo": "rota" if rota_step else "estação",
+                                   "status": status, "onde": o, "tipo": "route" if rota_step else "station",
                                    # entrou: sem tempo antes; saiu: sem tempo no mês (a conta usa o tempo do outro mês)
                                    "h0": np.nan if novo[o] else e.h0, "h1": np.nan if saiu[o] else e.h1,
                                    "q0": e.q0, "q1": e.q1, "ef_t": e.ef_t, "ef_v": e.ef_v,
@@ -285,10 +285,10 @@ def responsaveis(caminhos, rotas, metas_estacao, primeiro_mes=None):
                 resto = t[~grande]
                 if len(resto):
                     linhas.append({"recorte": rota_nome, "mes0": m0, "mes1": m1, "leg": leg, "step": step,
-                                   "status": status, "onde": f"outros ({len(resto)} com efeito pequeno)",
-                                   "tipo": "outros", "h0": np.nan, "h1": np.nan, "q0": np.nan, "q1": np.nan,
+                                   "status": status, "onde": f"other ({len(resto)} with small effect)",
+                                   "tipo": "other", "h0": np.nan, "h1": np.nan, "q0": np.nan, "q1": np.nan,
                                    "ef_t": resto.ef_t.sum(), "ef_v": resto.ef_v.sum(),
-                                   "ef": resto.ef_t.sum() + resto.ef_v.sum(), "causa": "vários pequenos", "origem": ""})
+                                   "ef": resto.ef_t.sum() + resto.ef_v.sum(), "causa": "several small ones", "origem": ""})
     colunas = ["recorte", "mes0", "mes1", "leg", "step", "status", "onde", "tipo", "h0", "h1", "q0", "q1", "ef_t",
                "ef_v", "ef", "causa", "origem"]
     d = pd.DataFrame(linhas, columns=colunas)

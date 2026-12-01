@@ -61,3 +61,32 @@ xd_com_recebido_embalado = true     # SOC de transbordo "(XD)" no caminho tem o 
 fatores_por_mes = [1.4, 1.4, 1.4, 1.4, 1.3, 1.3, 1.2]   # 1º, 2º, ... mês desde o 1º mês com volume real; depois 1,0
 # Calibrado com os 13 SOCs abertos em 2026 (tempo real ÷ SOCs antigos no mesmo mês; consultas/historico_3).
 # SOC que não aparece no real = recém-aberto (1º fator). Sem a base do real, fica só a média.
+# Curva automática (só no modo [targets] fonte_tempos = "real_x_targets"): recalcula a curva toda rodada com o tempo
+# real (tempo do SOC novo ÷ média dos SOCs antigos no mesmo mês, por grupo de idade, com peso nos pacotes).
+curva_automatica = true              # false = trava a curva em fatores_por_mes
+grupos_de_idade = [[1, 4], [5, 6], [7, 7]]   # meses de vida de cada grupo; do 8º mês em diante o fator é 1,0
+arredondamento = 0.1                 # fator = razão arredondada para este múltiplo
+min_socs_por_grupo = 3               # grupo com menos SOCs que isso fica com o valor de fatores_por_mes
+
+[targets]                            # Rodagem ligada na BWT Targets (planilha geral de metas de BWT)
+fonte_tempos = "real_x_targets"        # "metas_areas" = metas que cada área preenche (planilha de metas + fila da
+                                     # Gestão de Performance); "real_x_targets" = tempo real de cada estação no
+                                     # mês-base × fator da Targets (não lê as metas das áreas)
+status = "1st att"
+operacao = ["BWT", "SPX D2D", "BR>BR"]       # fator das estações e da fila: CDT do SPX D2D, Brasil...
+operacao_menos_apt = true                    # ... CDT = BWT do SPX D2D − APT do SPX All (a Targets só tem CDT do
+                                             # SPX All, que mistura Flex/Instant e distorce o SPM)
+fbs = ["BWT", "Fulfillment D2D", "BR>BR"]    # fator do processamento no FBS
+apt = ["APT", "SPX All", "BR>BR"]            # APT: meta da Targets direto (dias × 24), sem fator
+min_pacotes_estacao = 20000          # FMH, HUB e XPT com menos pacotes no mês-base usam a média do tipo
+referencia_3_meses = "mediana_e_mes_seguinte"   # referência dos 3 meses antes do mês-base: "mediana" (valor do
+                                     # meio; um mês ruim sozinho não puxa); "mediana_e_mes_seguinte" (a mediana junta o
+                                     # mês depois do mês-base, quando já tem real) ou "media" (média ponderada pelos
+                                     # pacotes, a regra até 01/12/2026)
+fora_do_normal_pct = 0.30            # check: mês-base 30%+ acima ou abaixo da referência dos 3 meses anteriores...
+fora_do_normal_min_h = 1.0           # ... e com diferença de pelo menos 1h...
+fora_do_normal_min_pacotes = 500000  # ... só estações com pelo menos isso de pacotes no mês-base (as que pesam)
+fora_do_normal_usa_media = true      # estação apontada como fora do normal usa a referência dos 3 meses antes
+                                     # do mês-base como ponto de partida (decisão do usuário em 01/12/2026)
+usar_media_3_meses = []              # estações que usam a referência dos 3 meses antes do mês-base (ex.: ["SOC-SP2"])
+tolerancia_direcao = 0.01            # check de direção: mês em que a Targets muda menos de 1% não conta

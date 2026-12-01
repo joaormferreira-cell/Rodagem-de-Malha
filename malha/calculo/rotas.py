@@ -210,7 +210,7 @@ def tempo_de_viagem(rotas, expressas, new_tt, periodo, p):
         [p1, p2, p3 & rotas["LHExpress Ident."], p3],
         [rotas["TT"], rotas["Route"].map(new_tt), tt_expressa(rotas["Distance"]), rotas["TT Calc."]])
     rotas["fonte_tt"] = np.select([p1, p2, p3 & rotas["LHExpress Ident."]],
-                                  ["Expressa oficial", "New TT", "Cálculo por km (expressa)"], "Cálculo por km")
+                                  ["Official express", "New TT", "km formula (express)"], "km formula")
     print(f"  Tempo de viagem — expressa oficial: {p1.sum()} | New TT: {p2.sum()} | cálculo por km: {p3.sum()}")
     return rotas.drop(columns=["TT", "inicio"])
 
@@ -229,7 +229,7 @@ def fila_no_destino(rotas, arrived_received, periodo, p):
     if usar is None:
         print(f"AVISO: mês {mes} não está em Arrived to Received; fila = 0")
         fila = pd.Series(0.0, index=rotas.index)
-        fonte = pd.Series("Sem dado do mês (0)", index=rotas.index)
+        fonte = pd.Series("No data for the month (0)", index=rotas.index)
     else:
         if usar != mes:
             print(f"AVISO: mês {mes} não está em Arrived to Received; fila do último mês com dado ({usar[:7]})")
@@ -237,12 +237,12 @@ def fila_no_destino(rotas, arrived_received, periodo, p):
         do_soc = rotas["Dest"].map(pd.Series(horas.to_numpy(), index=tabela["code"]))
         para_soc = rotas["Dest"].str[:3] == "SOC"
         fila = pd.Series(np.where(para_soc, do_soc.fillna(horas.mean()), p["fila_nao_soc_h"]), index=rotas.index)
-        fonte = pd.Series(np.where(~para_soc, "Fora de SOC (valor padrão)",
-                                   np.where(do_soc.notna(), "Fila do próprio SOC", "Média dos SOCs (SOC sem fila própria)")),
+        fonte = pd.Series(np.where(~para_soc, "Non-SOC (default value)",
+                                   np.where(do_soc.notna(), "SOC's own queue", "SOC average (SOC with no own queue)")),
                           index=rotas.index)
     sem_fila = rotas["route_type"].isin(p["tipos_sem_fila"]) | (rotas["Distance"] < p["dist_min_tt_km"])
     fila[sem_fila] = 0
-    fonte[sem_fila] = "Sem fila (regra)"
+    fonte[sem_fila] = "No queue (rule)"
     rotas["fonte_fila"] = fonte
     rotas["TT Queue and Unloading"] = fila.astype(float)
     rotas["TTFinal"] = rotas["TT Queue and Unloading"] + rotas["TT with Express"]
@@ -260,8 +260,8 @@ def rotas_aereas_e_fixas(rotas, air_lh, p):
     rotas.loc[aerea | fixa, ["TT with Express", "TT Calc.", "TT Queue and Unloading"]] = np.nan
     rotas.loc[aerea | fixa, "LHExpress Ident."] = False
     rotas.loc[aerea, "fonte_tt"] = "Air LH"
-    rotas.loc[fixa, "fonte_tt"] = "Valor fixo"
-    rotas.loc[aerea | fixa, "fonte_fila"] = "Sem fila (TT aéreo ou fixo)"
+    rotas.loc[fixa, "fonte_tt"] = "Fixed value"
+    rotas.loc[aerea | fixa, "fonte_fila"] = "No queue (air or fixed TT)"
     return rotas
 
 

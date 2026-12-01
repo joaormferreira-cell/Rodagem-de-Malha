@@ -152,7 +152,55 @@ operam (SP11, SP12, PR6): +0,19h no BWT. A curva fica em <code>premissas.toml</c
        "(~19h). Vale levar ao dono da [T] 4.0/4.2 uma meta de rampa para SOC novo.", "Ponto para a gestão", "atencao")}
 """
 
-# ---------- 4. 2026 ----------
+# ---------- 4. Rota expressa (números de nov/26 conferidos em saida/rotas.parquet e bwt_caminhos.parquet) ----------
+s_exp = f"""
+<h2>4.1 O que é</h2>
+<p>Rota expressa é a viagem de LH em que <b>o caminhão não para para o motorista descansar</b>: a cada 8h dirigindo,
+em vez da parada de 13h, troca o motorista em 1h. As paradas curtas (1,5h a cada 5h dirigindo) são iguais.
+Por isso <b>cada parada longa custa 12h a menos</b> (13 − 1).</p>
+{conta("horas dirigindo = 100 ÷ 60 + (km − 100) ÷ 76\n"
+       "paradas longas  = parte inteira de (horas dirigindo ÷ 8)\n"
+       "paradas curtas  = parte inteira de (horas dirigindo ÷ 5)\n"
+       "viagem NORMAL   = horas dirigindo + longas × 13 + curtas × 1,5\n"
+       "viagem EXPRESSA = horas dirigindo + longas × 1  + curtas × 1,5\n\n"
+       "Exemplo real, nov/26: SOC-SP10 > SOC-PE4 (2.612 km)\n"
+       "  horas dirigindo = 1,67 + 2.512,13 ÷ 76 = 34,72h  →  4 paradas longas e 6 curtas\n"
+       "  normal   = 34,72 + 4 × 13 + 6 × 1,5 = 95,72h\n"
+       "  expressa = 34,72 + 4 × 1  + 6 × 1,5 = 47,72h   (48h a menos)  ← é a que vale")}
+
+<h2>4.2 Quando a rota é expressa (o selo)</h2>
+{lista(["Está na <b>planilha oficial de expressas</b> (aba Implemented routes) e o mês da rodada já passou da data de início; <b>ou</b>",
+        "tem <b>750 km ou mais</b>, a origem não é 3PL e o destino não é XPT."])}
+{tabela(["Rota (nov/26)", "km", "Por quê", "Tempo de viagem"],
+        [["FMH-FRC-01 > SOC-PR4", "756,91", "Planilha oficial", "14,00h (a normal daria 26,31h)"],
+         ["SOC-SP8 > SOC-MG4", "596,20", "Planilha oficial (vale mesmo abaixo de 750 km)", "13,00h (a normal daria 22,70h)"],
+         ["SOC-SP10 > SOC-PE4", "2.612,13", "750 km ou mais", "47,72h pela fórmula expressa"],
+         ["FMH-3PL-08 > SOC-BA2", "1.397,59", "Origem 3PL: não ganha selo", "49,24h pela fórmula normal"]],
+        num_cols=(1,))}
+
+<h2>4.3 De onde vem o tempo de cada rota (nov/26)</h2>
+{tabela(["Ordem", "Fonte do tempo de viagem", "Rotas"],
+        [["1º", "Planilha oficial de expressas (o tempo é copiado da planilha)", "296"],
+         ["2º", "New TT, status ATIVA ou A INICIAR (o tempo é copiado; 42 delas têm selo por terem 750 km ou mais)", "1.510"],
+         ["3º", "Fórmula por km, expressa (tem selo)", "93"],
+         ["3º", "Fórmula por km, normal", "917"],
+         ["–", "Ajuste manual pela lista express_route_mngmt (10 foram para a New TT, 3 para a fórmula normal)", "13"],
+         ["–", "Tempo fixo no código (SOC-SP6 > HUB-LAM-02)", "1"],
+         ["", "<b>Total</b>", "<b>2.830</b>"]], num_cols=(2,), tot=(6,))}
+<p>O selo só muda a conta na fórmula por km. Na planilha oficial e na New TT o tempo é o da planilha.
+<b>Em nov/26: 431 rotas com selo de expressa (15% das rotas), e 48% dos pedidos/dia passam por pelo menos uma delas.</b></p>
+{caixa("<b>1.</b> 48 das 296 rotas da planilha oficial só aparecem lá como \"Inativa\" ou \"Expressa inativa\" e continuam "
+       "usando o tempo oficial, porque a regra olha a data de ramp-up de todas as linhas e não tem data de fim. "
+       "Ex.: SOC-SP8 > SOC-MG2 (51.676 pedidos/dia) usa 11h da planilha; a fórmula daria 9,43h. É igual à ferramenta antiga; "
+       "vale decidir se a rota inativa sai.<br>"
+       "<b>2.</b> Entre 581 e 749 km a rota normal já paga o descanso de 13h, mas o selo por distância só começa em 750 km: "
+       "51 rotas nessa faixa. A maior é FMH-NFU-02 > SOC-SP2 (589 km, 18.419 pedidos/dia, 22,60h de viagem).<br>"
+       "<b>3.</b> Para testar uma rota como expressa: aba <b>Simulador - Malha</b> do Excel, coluna \"Virar expressa?\" = 1; "
+       "a meta de nov/26 recalcula sozinha.", "Pontos para a gestão", "atencao")}
+<p class="pequeno">Conta completa e mais exemplos: PDF 3 (Como a meta é calculada), seções 6 e 7.</p>
+"""
+
+# ---------- 5. 2026 ----------
 s4 = f"""
 {tabela(["Mês", "Meta Rodagem 2.0", "Realizado By Step", "Seu target (planilha BWT Targets)"],
         [["set/26", "110,1h", "116,2h", "116,1h (realizado)"], ["out/26", "104,8h", "116,2h", "116,3h (realizado)"],
@@ -167,7 +215,7 @@ lin_br = [[f"{m}/27", num(s, 1), num(n, 1), num(a, 1), num(t, 1), sinal(n - t, 1
           for m, s, n, a, t in zip(MESES, sem_saz, novo_br, antigo, seu_br)]
 lin_spm = [[f"{m}/27", num(n, 1), num(t, 1), sinal(n - t, 1)] for m, n, t in zip(MESES, novo_spm, seu_spm)]
 s5 = f"""
-<h2>5.1 Como o cenário foi montado</h2>
+<h2>6.1 Como o cenário foi montado</h2>
 {lista([
  "<b>Malha:</b> os caminhos de hoje (nov/26). Nenhum caminho, SOC ou rota expressa nova. Expressa que só começa depois de nov/26 fica fora.",
  "<b>Volume:</b> forecast do S&amp;OP de 2027 (carga de 19/11/2026), por canal × estado de origem × estado de destino. "
@@ -184,7 +232,7 @@ s5 = f"""
        "  novembro: real 112,8h | linha 110,5h            →  2% acima da linha\n"
        "  fator de janeiro = só o efeito de janeiro, sem os 10 meses de melhoria que vieram depois")}
 
-<h2>5.2 Resultado, mês a mês (BR > BR, horas)</h2>
+<h2>6.2 Resultado, mês a mês (BR > BR, horas)</h2>
 {tabela(["Mês", "Rodagem sem sazonalidade", "<b>Rodagem 2.0</b>", "Ferramenta antiga", "Seu target", "Rodagem − target"],
         lin_br, num_cols=(1, 2, 3, 4, 5))}
 <div class="kpis">
@@ -197,12 +245,12 @@ o seu target tem as melhorias planejadas, e a Rodagem é a malha de hoje. <b>A d
 precisam entregar</b>: em nov/27, {num(gap_nov, 1, 'h')}. As duas viradas que não batem no sentido (abr→mai e set→out) são
 movimentos de menos de 1h nos dois.</p>
 
-<h2>5.3 SPM > SPM (horas)</h2>
+<h2>6.3 SPM > SPM (horas)</h2>
 {tabela(["Mês", "Rodagem 2.0", "Seu target", "Diferença"], lin_spm, num_cols=(1, 2, 3))}
 <p>Distância média de {num(media_abs(novo_spm, seu_spm), 1, 'h')}; sentido igual em {mesmo_sentido(novo_spm, seu_spm)} de 10 viradas.
 No SPM o % de Full da sua planilha é bem mais alto (30% a 44%) e na Rodagem ele sai dos caminhos, o que explica parte da diferença.</p>
 
-<h2>5.4 Por que a ferramenta antiga dá números diferentes</h2>
+<h2>6.4 Por que a ferramenta antiga dá números diferentes</h2>
 {tabela(["Motivo", "Efeito na ferramenta antiga"],
         [["Steps com 0h: as abas [T] 4.9, 5.9 e 7.1 estavam vazias no começo de 2026 (aparecem como \"-\" na tabela dela)",
           "~2 a 3,5h a menos de jan a jul/27"],
@@ -235,9 +283,10 @@ s7 = tabela(["Arquivo", "O que tem"],
              ["<code>4. Rodagem de Malha 2.0 - O Excel de saída aba por aba.pdf</code>", "Cada aba do Excel e como ler"]])
 
 secoes = [("1", "Resumo em uma página", s1, False), ("2", "O que mudou nesta semana", s2, False),
-          ("3", "Como a meta do SOC é calculada", s3, False), ("4", "A meta de 2026 e o seu target", s4, False),
-          ("5", "Target 2027 sem melhoria na malha", s5, False), ("6", "Limitações e próximos passos", s6, False),
-          ("7", "Onde está cada coisa", s7, True)]
+          ("3", "Como a meta do SOC é calculada", s3, False), ("4", "Rota expressa: o que é e como entra na meta", s_exp, False),
+          ("5", "A meta de 2026 e o seu target", s4, False),
+          ("6", "Target 2027 sem melhoria na malha", s5, False), ("7", "Limitações e próximos passos", s6, False),
+          ("8", "Onde está cada coisa", s7, True)]
 pdf = documento("1. Rodagem de Malha 2.0 - Metas de SOC e target 2027.pdf", "Rodagem de Malha 2.0 · Metas de SOC e target 2027",
                 "Rodagem de Malha 2.0 · Apresentação", "Metas de SOC e target 2027",
                 "Como a meta do SOC é calculada, o que mudou e como a Rodagem 2.0 se compara à ferramenta antiga e aos targets",

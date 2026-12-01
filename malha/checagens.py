@@ -14,9 +14,9 @@ import pandas as pd
 
 from .calculo.initiatives import _rotulo
 from .calculo.malha import COLUNAS_DISTANCIA
-from .configuracao import fontes
+from .configuracao import fontes, premissas
 
-ERRO, AVISO, OK = "ERRO", "AVISO", "OK"
+ERRO, AVISO, OK = "ERROR", "WARNING", "OK"
 LIMITE_LAT = (-34.5, 5.5)       # Brasil
 LIMITE_LON = (-74.5, -28.5)
 MAX_HORAS_ETAPA = 240           # meta de uma etapa acima de 10 dias é suspeita
@@ -80,88 +80,93 @@ def checar_inputs(e, rel=None):
     # demanda
     d = e["demanda"]
     falta = _faltam_colunas(d, ["period_start", "origin", "destination", "path", "forecast_ado"])
-    rel.conferir(f, "demanda", "colunas obrigatórias", falta, ERRO, "Exportar a demanda com todas as colunas.")
+    rel.conferir(f, "demand", "required columns", falta, ERRO, "Export the demand with all columns.")
     if not falta:
-        rel.conferir(f, "demanda", "data do mês inválida", d.loc[pd.to_datetime(d["period_start"], errors="coerce").isna(),
+        rel.conferir(f, "demand", "invalid month date", d.loc[pd.to_datetime(d["period_start"], errors="coerce").isna(),
                                                                 "period_start"].unique(), ERRO,
-                     "period_start precisa ser data (AAAA-MM-DD).")
-        rel.conferir(f, "demanda", "pedidos/dia (ADO) não numérico", _nao_numerico(d["forecast_ado"]), ERRO,
-                     "Corrigir o forecast_ado na base de demanda.")
+                     "period_start must be a date (YYYY-MM-DD).")
+        rel.conferir(f, "demand", "orders/day (ADO) not numeric", _nao_numerico(d["forecast_ado"]), ERRO,
+                     "Fix forecast_ado in the demand base.")
         ado = _num(d["forecast_ado"])
-        rel.conferir(f, "demanda", "ADO negativo", d.loc[ado < 0, "path"].unique(), ERRO,
-                     "Volume negativo distorce as médias ponderadas.")
+        rel.conferir(f, "demand", "negative ADO", d.loc[ado < 0, "path"].unique(), ERRO,
+                     "Negative volume distorts the weighted averages.")
         zeros = int((ado == 0).sum())
-        rel.add(f, "demanda", "linhas com ADO = 0 (informativo)", AVISO if zeros else OK, zeros,
-                acao=f"{zeros / len(d):.0%} das linhas não têm volume: entram na malha mas não pesam na média." if zeros else "")
-        rel.conferir(f, "demanda", "caminho vazio ou com '>>'",
+        rel.add(f, "demand", "rows with ADO = 0 (for information)", AVISO if zeros else OK, zeros,
+                acao=f"{zeros / len(d):.0%} of the rows have no volume: they enter the network but do not weigh on the average."
+                if zeros else "")
+        rel.conferir(f, "demand", "path empty or with '>>'",
                      d.loc[~d["path"].astype(str).str.fullmatch(r"[^>]+(>[^>]+)*"), "path"].unique(), ERRO,
-                     "Caminho deve ser ESTAÇÃO>ESTAÇÃO>...")
+                     "Path must be STATION>STATION>...")
         validos = d[d["destination"] != "3PL"]   # destino 3PL sai da malha
         dup = validos[validos.duplicated(["period_start", "path"], keep=False)]
-        rel.conferir(f, "demanda", "caminho repetido no mesmo mês", dup["path"].unique(), AVISO,
-                     "O mesmo caminho aparece 2 vezes no mês; o volume é somado em dobro nas rotas.")
+        rel.conferir(f, "demand", "path repeated in the same month", dup["path"].unique(), AVISO,
+                     "The same path appears twice in the month; the volume is counted twice on the routes.")
 
     # distâncias
     dist = e["distancias"]
     if not dist.empty:
-        rel.conferir(f, "distâncias", "km não numérico", _nao_numerico(dist["distance_km"]), ERRO,
-                     "Corrigir a distância na aba 0.0 Distances Available.")
+        rel.conferir(f, "distances", "km not numeric", _nao_numerico(dist["distance_km"]), ERRO,
+                     "Fix the distance in tab 0.0 Distances Available.")
         km = _num(dist["distance_km"])
-        rel.conferir(f, "distâncias", "km zero ou negativo", dist.loc[km <= 0, "route"].unique(), AVISO,
-                     "Trecho com distância 0: a viagem usa o tempo mínimo (premissa tt_min_h), nunca 0h.")
-        rel.conferir(f, "distâncias", "km acima de 6.000", dist.loc[km > 6000, "route"].unique(), AVISO,
-                     "Mais que a maior distância rodoviária do Brasil; conferir.")
+        rel.conferir(f, "distances", "km zero or negative", dist.loc[km <= 0, "route"].unique(), AVISO,
+                     "Leg with distance 0: the trip uses the minimum time (assumption tt_min_h), never 0h.")
+        rel.conferir(f, "distances", "km above 6,000", dist.loc[km > 6000, "route"].unique(), AVISO,
+                     "More than the longest road distance in Brazil; check.")
 
     # coordenadas
     for nome, cod, lat, lon in [("estacoes_historico", "station_code", "latitude", "longitude"),
                                 ("estacoes_base", "Code", "Lat", "Lon")]:
         t = e[nome]
         if t.empty or _faltam_colunas(t, [cod, lat, lon]):
-            rel.add(f, nome, "aba vazia ou sem colunas de coordenada", ERRO if nome == "estacoes_historico" else AVISO,
-                    acao="Sem essa aba as estações sem distância cadastrada ficam sem coordenada (pedir acesso).")
+            rel.add(f, nome, "tab empty or without coordinate columns", ERRO if nome == "estacoes_historico" else AVISO,
+                    acao="Without this tab, stations with no registered distance have no coordinates (ask for access).")
             continue
         la, lo = _num(t[lat]), _num(t[lon])
         fora = t.loc[la.notna() & lo.notna() & ~(la.between(*LIMITE_LAT) & lo.between(*LIMITE_LON)), cod]
-        rel.conferir(f, nome, "coordenada fora do Brasil (lat/lon trocadas?)", fora.unique(), AVISO,
-                     "Conferir latitude e longitude da estação.")
-        rel.conferir(f, nome, "coordenada não numérica", np.concatenate([_nao_numerico(t[lat]), _nao_numerico(t[lon])]),
-                     AVISO, "Usar ponto como separador decimal.")
+        rel.conferir(f, nome, "coordinate outside Brazil (lat/lon swapped?)", fora.unique(), AVISO,
+                     "Check the latitude and longitude of the station.")
+        rel.conferir(f, nome, "coordinate not numeric", np.concatenate([_nao_numerico(t[lat]), _nao_numerico(t[lon])]),
+                     AVISO, "Use a dot as the decimal separator.")
 
     # rotas: expressas, New TT, SPR, tempos de SOC, fila, aéreo
     ex = e["expressas"]
     if "Transit time atualizado" in ex.columns:
         tt = ex["Transit time atualizado"].astype(str).str.strip()
-        rel.conferir(f, "expressas", "tempo fora do formato HH:MM", tt[_preenchido(tt) & ~tt.str.fullmatch(r"\d+:\d{2}(:\d{2})?")].unique(),
-                     ERRO, "Transit time atualizado deve ser HH:MM.")
+        rel.conferir(f, "express routes", "time not in HH:MM format", tt[_preenchido(tt) & ~tt.str.fullmatch(r"\d+:\d{2}(:\d{2})?")].unique(),
+                     ERRO, "Transit time atualizado must be HH:MM.")
     nt = e["new_tt"]
     if "TT HRS" in nt.columns:
         tt = nt["TT HRS"].astype(str).str.strip()
         invalido = _preenchido(tt) & ~tt.str.fullmatch(r"\d+(\.\d+)?|\d+:\d{2}(:\d{2})?")
-        rel.conferir(f, "new_tt", "TT fora do formato (número ou HH:MM)", tt[invalido].unique(), AVISO,
-                     "Conferir a coluna TT HRS.")
+        rel.conferir(f, "new_tt", "TT in the wrong format (number or HH:MM)", tt[invalido].unique(), AVISO,
+                     "Check column TT HRS.")
     spr = e["spr"]
     for col in ["carreta_cap", "truck_cap"]:
         if col in spr.columns:
             cap = _num(spr[col])
-            rel.conferir(f, "spr", f"{col} zero ou negativo (divisão por zero)", spr.loc[cap <= 0, "route_code"].unique(),
-                         ERRO, "Capacidade 0 faz a conta de veículos dividir por zero.")
-            rel.conferir(f, "spr", f"{col} não numérico", _nao_numerico(spr[col]), AVISO, "Usar número sem separador de milhar.")
+            rel.conferir(f, "spr", f"{col} zero or negative (division by zero)", spr.loc[cap <= 0, "route_code"].unique(),
+                         ERRO, "Capacity 0 makes the vehicle calculation divide by zero.")
+            rel.conferir(f, "spr", f"{col} not numeric", _nao_numerico(spr[col]), AVISO,
+                         "Use a number without thousands separator.")
     ts = e["tempos_soc"]
     if "Loading" in ts.columns:
-        rel.conferir(f, "tempos_soc", "Loading não numérico", _nao_numerico(ts["Loading"]), AVISO, "Conferir a aba [I] 1.0.")
+        rel.conferir(f, "tempos_soc", "Loading not numeric", _nao_numerico(ts["Loading"]), AVISO, "Check tab [I] 1.0.")
     datas = pd.to_datetime(d["period_start"], errors="coerce") if "period_start" in d.columns else pd.Series(dtype="datetime64[ns]")
     meses = sorted({p.strftime("%Y-%m-01") for p in datas.dropna()})
     ar = e["arrived_received"]
-    rel.conferir(f, "arrived_received", "mês da demanda sem fila no destino", [m for m in meses if m not in ar.columns],
-                 AVISO, "Sem o mês, a fila no destino fica 0 para todos os SOCs.")
+    if ar is not None:   # no modo real × Targets a fila é montada depois, com a fila real × fator
+        rel.conferir(f, "arrived_received", "demand month with no queue at destination",
+                     [m for m in meses if m not in ar.columns], AVISO,
+                     "Without the month, the queue at destination is 0 for all SOCs.")
+    _checar_targets(e, meses, rel, f)
     al = e["air_lh"]
     if "TT (hours)" in al.columns:
-        rel.conferir(f, "air_lh", "TT não numérico", _nao_numerico(al["TT (hours)"]), AVISO, "Conferir a aba [I] 2.")
+        rel.conferir(f, "air_lh", "TT not numeric", _nao_numerico(al["TT (hours)"]), AVISO, "Check tab [I] 2.")
 
     # metas
     for nome, m in e.get("metas", {}).items():
         if m.empty:
-            rel.add(f, nome, "aba de meta vazia", ERRO, acao="Conferir a aba na planilha de metas.")
+            rel.add(f, nome, "target tab empty", ERRO, acao="Check the tab in the targets sheet.")
             continue
         colunas_mes = [c for c in m.columns if _MES.match(str(c))]
         if nome in ("meta_3_0_1", "meta_3_0_2"):
@@ -171,63 +176,108 @@ def checar_inputs(e, rel=None):
             linhas = m.iloc[:1] if nome == "meta_2_0" else m   # [T] 2.0: só a 1ª linha (LT*Share) é tempo do BWT
             valores = pd.concat([linhas[c] for c in colunas_mes if c in meses]) if colunas_mes else pd.Series(dtype=str)
             sem_mes = [x for x in meses if x not in colunas_mes]
-        rel.conferir(f, nome, "mês da demanda sem meta", sem_mes, ERRO, "Incluir a coluna do mês na aba de meta.")
-        rel.conferir(f, nome, "meta não numérica", _nao_numerico(valores), AVISO, "Usar número com ponto decimal.")
+        rel.conferir(f, nome, "demand month with no target", sem_mes, ERRO, "Add the month column to the target tab.")
+        rel.conferir(f, nome, "target not numeric", _nao_numerico(valores), AVISO, "Use a number with a decimal dot.")
         v = _num(valores)
-        rel.conferir(f, nome, "meta negativa", v[v < 0].unique(), ERRO, "Meta de tempo não pode ser negativa.")
-        rel.conferir(f, nome, f"meta acima de {MAX_HORAS_ETAPA}h", v[v > MAX_HORAS_ETAPA].unique(), AVISO,
-                     "Valor improvável para uma etapa; conferir unidade (horas).")
+        rel.conferir(f, nome, "negative target", v[v < 0].unique(), ERRO, "A time target cannot be negative.")
+        rel.conferir(f, nome, f"target above {MAX_HORAS_ETAPA}h", v[v > MAX_HORAS_ETAPA].unique(), AVISO,
+                     "Unlikely value for one leg; check the unit (hours).")
         if nome in ("meta_2_1", "meta_3_1"):
             vazios = sum(int((~_preenchido(m[c]) & _preenchido(m.iloc[:, 0])).sum()) for c in colunas_mes if c in meses)
-            rel.add(f, nome, "célula vazia (quebra o processo atual)", AVISO if vazios else OK, vazios,
-                    acao="Preencher; o processo antigo para com erro nessa aba." if vazios else "")
+            rel.add(f, nome, "empty cell (breaks the current process)", AVISO if vazios else OK, vazios,
+                    acao="Fill it in; the legacy process stops with an error on this tab." if vazios else "")
     if "tempo_real_estacoes" in e and e["tempo_real_estacoes"] is None:
-        rel.add(f, "tempo_real_estacoes", "sem a base de tempo real por estação (idade dos SOCs)", AVISO,
-                acao="SOC sem meta própria usa só a média da aba, sem a curva de SOC novo. Rodar "
-                     "consultas/historico_3_tempo_real_por_estacao.sql e salvar em dados_reais/tempo_real_estacoes.csv.")
+        rel.add(f, "tempo_real_estacoes", "actual time by station base missing (SOC age)", AVISO,
+                acao="A SOC with no own target uses only the tab average, without the new SOC curve. Run "
+                     "consultas/historico_3_tempo_real_por_estacao.sql and save to dados_reais/tempo_real_estacoes.csv.")
     m20 = e.get("metas", {}).get("meta_2_0")
     if m20 is not None and not m20.empty:
         rel.conferir(f, "meta_2_0", "LT*Share ≠ Target LT × Target Share", _aba_2_0_nao_fecha(m20, meses), AVISO,
-                     "As linhas da aba [T] 2.0 mudaram de lugar ou a conta da aba não fecha. A meta By Step do M07 "
-                     "usa as linhas [by_step] linha_target_lt / linha_target_share de premissas.toml.")
+                     "The rows of tab [T] 2.0 moved or the tab calculation does not close. The By Step target of M07 "
+                     "uses the rows [by_step] linha_target_lt / linha_target_share of premissas.toml.")
     return rel
+
+
+def modo_targets():
+    return premissas().get("targets", {}).get("fonte_tempos", "metas_areas") == "real_x_targets"
+
+
+def _checar_targets(e, meses, rel, f):
+    """Modo real × Targets: a Targets foi lida, tem o mês-base, e o real de cada base tem esse mesmo mês."""
+    if not modo_targets():
+        return
+    t, base = e.get("targets"), e.get("targets_mes_base")
+    lida = t is not None and not t.empty
+    rel.add(f, "BWT Targets", "Target tab of BWT Targets read", OK if lida else ERRO,
+            acao="" if lida else "Add the 'BWT Targets' tab to Inputs Rodagem (IMPORTRANGE of Target!B5:AG from BWT "
+                                 "Targets) and download Inputs Rodagem again.")
+    rel.add(f, "BWT Targets", "base month (last actual month of Targets)", OK if base else ERRO, 0 if base else 1,
+            [base[:7]] if base else [], "" if base else "Put in cell AH2 of the 'BWT Targets' tab the IMPORTRANGE of "
+                                                         "Projection!C5 from BWT Targets.")
+    if not (lida and base):
+        return
+    for nome, df, col, nivel, consulta in [
+            ("tempo_real_estacoes", e.get("tempo_real_estacoes"), "mes", ERRO,
+             "consultas/historico_3_tempo_real_por_estacao.sql → dados_reais/tempo_real_estacoes.csv"),
+            ("lh_real", e.get("lh_real"), "mes", ERRO, "consultas/lh_real_por_rota.sql → dados_reais/lh_real_mes_atual.csv"),
+            ("by_step_realizado", e.get("by_step_realizado"), "attempt_month", AVISO,
+             "consultas/by_step_realizado.sql → dados_reais/by_step_mes_atual.csv"),
+            ("tempo_real_etapas", e.get("tempo_real_etapas"), "mes", AVISO,
+             "consultas/historico_4_etapas_por_estacao.sql → dados_reais/tempo_real_etapas.csv")]:
+        tem = df is not None and base in set(pd.to_datetime(df[col], errors="coerce").dt.strftime("%Y-%m-01"))
+        rel.add(f, nome, f"actual month = Targets base month ({base[:7]})", OK if tem else nivel, 0 if tem else 1,
+                [] if tem else [base[:7]],
+                "" if tem else f"The {base[:7]} actual is missing: run {consulta} in Data Studio and run again.")
+    meses_t = set(t.dropna(subset=["dias"])["mes"])
+    rel.conferir(f, "BWT Targets", "run month not in Targets", [m[:7] for m in meses if m not in meses_t], AVISO,
+                 "Targets does not have the month: the factor uses the last month it has.")
 
 
 # ---------------- resultados ----------------
 def checar_resultados(r, e, rel=None):
     rel = rel or Relatorio()
-    f = "resultados"
+    f = "results"
+    for checagem, itens, acao in e.get("avisos_targets", []):   # modo real × Targets
+        rel.conferir(f, "actual time × Targets", checagem, itens, AVISO, acao)
+    if r.get("rodagem_x_targets") is not None:
+        d = r["rodagem_x_targets"]
+        contra = d[d["direcao_ok"].eq(False)] if "direcao_ok" in d.columns else d.iloc[0:0]
+        rel.conferir(f, "Run vs BWT Targets", "Run moved in the opposite direction of Targets in the month",
+                     [f"{_rotulo(l.mes)} · {l.canal} · {l.rota}: {l.motivo}" for l in contra.itertuples()], AVISO,
+                     "See the Run vs BWT Targets tab: the reason splits what came from the Targets factor and what came "
+                     "from the network and the volume. If it is network or volume, it is expected (e.g. new SOC, more Full).")
     malha = r["malha"]
     erro = malha["ERRO"].fillna("").astype(str).str.strip() != ""
-    rel.conferir(f, "malha", "caminho com ERRO (não entra no BWT)",
+    rel.conferir(f, "network", "path with ERROR (not in BWT)",
                  (malha.loc[erro, "E2E Path"] + " [" + malha.loc[erro, "ERRO"].astype(str) + "]").unique(), AVISO,
-                 "Motivo entre colchetes: fora do padrão (ex.: mais de 4 SOCs) ou estação sem distância/coordenada.")
+                 "Reason in brackets: outside the standard (e.g. more than 4 SOCs) or station with no distance/coordinates.")
     menos1 = (_num(malha[COLUNAS_DISTANCIA].stack()).unstack() == -1).any(axis=1)
-    rel.conferir(f, "malha", "trecho sem distância (-1)", malha.loc[menos1, "E2E Path"].unique(), AVISO,
-                 "Estação sem coordenada e sem distância cadastrada: caminho sai do BWT.")
+    rel.conferir(f, "network", "leg with no distance (-1)", malha.loc[menos1, "E2E Path"].unique(), AVISO,
+                 "Station with no coordinates and no registered distance: the path is left out of BWT.")
 
     rotas = r["rotas"]
     ttf = _num(rotas["TTFinal"])
-    rel.conferir(f, "rotas", "rota sem tempo final", rotas.loc[ttf.isna(), "Route"].unique(), AVISO,
-                 "Rota sem tempo: a viagem fica vazia no BWT dos caminhos que passam nela.")
-    rel.conferir(f, "rotas", "tempo final negativo", rotas.loc[ttf < 0, "Route"].unique(), ERRO, "Conferir inputs da rota.")
+    rel.conferir(f, "routes", "route with no final time", rotas.loc[ttf.isna(), "Route"].unique(), AVISO,
+                 "Route with no time: the trip stays blank in the BWT of the paths that use it.")
+    rel.conferir(f, "routes", "negative final time", rotas.loc[ttf < 0, "Route"].unique(), ERRO, "Check the route inputs.")
 
     bwt = r["bwt_caminhos"]
     tot = _num(bwt["bwt_total_hours"])
-    rel.conferir(f, "bwt", "BWT total zero", bwt.loc[tot <= 0, "E2E Path"].unique(), AVISO, "Caminho sem nenhum tempo.")
-    rel.conferir(f, "bwt", f"BWT total acima de {MAX_BWT_TOTAL}h", bwt.loc[tot > MAX_BWT_TOTAL, "E2E Path"].unique(),
-                 AVISO, "Mais de 30 dias: conferir metas e rotas do caminho.")
+    rel.conferir(f, "bwt", "BWT total zero", bwt.loc[tot <= 0, "E2E Path"].unique(), AVISO, "Path with no time at all.")
+    rel.conferir(f, "bwt", f"BWT total above {MAX_BWT_TOTAL}h", bwt.loc[tot > MAX_BWT_TOTAL, "E2E Path"].unique(),
+                 AVISO, "More than 30 days: check the targets and routes of the path.")
     viagens = [c for c in bwt.columns if c.startswith("bwt_lh_")]
     sem_tt = bwt[viagens].apply(_num).isna().any(axis=1)
-    rel.conferir(f, "bwt", "viagem sem tempo de rota (conta como 0 no total)", bwt.loc[sem_tt, "E2E Path"].unique(), AVISO,
-                 "A rota não está na tabela de rotas do mês; o total desse caminho fica menor que o real.")
+    rel.conferir(f, "bwt", "trip with no route time (counts as 0 in the total)", bwt.loc[sem_tt, "E2E Path"].unique(),
+                 AVISO,
+                 "The route is not in the month's route table; the total of this path ends up lower than it should be.")
 
     # o volume tem que fechar: demanda → malha → BWT
     d = e["demanda"]
     ado_malha = _num(malha["ADO"]).sum()
     ado_bwt = _num(bwt["ADO"]).sum()
-    rel.add(f, "volume", "pedidos/dia: malha → BWT", OK if ado_bwt <= ado_malha + 1e-6 else ERRO,
-            acao=f"malha {ado_malha:,.0f} | BWT {ado_bwt:,.0f} ({ado_bwt / ado_malha:.1%}; o resto saiu por erro, -1 ou CB)"
+    rel.add(f, "volume", "orders/day: network → BWT", OK if ado_bwt <= ado_malha + 1e-6 else ERRO,
+            acao=f"network {ado_malha:,.0f} | BWT {ado_bwt:,.0f} ({ado_bwt / ado_malha:.1%}; the rest left by error, -1 or CB)"
             if ado_malha else "")
     if "by_step_meta" in r:
         m = r["by_step_meta"]
@@ -235,21 +285,19 @@ def checar_resultados(r, e, rel=None):
         kpis = br[br["kpi"] != "FLOW BWT TOT"].groupby(["attempt_month", "spx_channel"])["bwt_n"].sum()
         tot_bs = br[br["kpi"] == "FLOW BWT TOT"].set_index(["attempt_month", "spx_channel"])["bwt_n"]
         dif = (kpis.reindex(tot_bs.index) - tot_bs).abs() > 1e-6 * tot_bs.abs().clip(lower=1)
-        rel.conferir(f, "by_step", "soma das etapas ≠ BWT total", list(tot_bs.index[dif]), ERRO,
-                     "Algum tempo da meta não foi encaixado em KPI.")
-    rel.conferir(f, "metas", "meta zero em estação usada pela demanda", _metas_zero(e.get("metas", {}), bwt), AVISO,
-                 "Não existe tempo zero: a rodagem tratou o 0 como vazio e usou a média do mês da aba. Pedir ao "
-                 "dono da aba para preencher a meta certa (ou deixar vazio).")
-    if r.get("metas_estacoes") is not None:
+        rel.conferir(f, "by_step", "sum of the legs ≠ BWT total", list(tot_bs.index[dif]), ERRO,
+                     "Some target time was not mapped to a KPI.")
+    rel.conferir(f, "targets", "zero target at a station used by the demand", _metas_zero(e.get("metas", {}), bwt), AVISO,
+                 "There is no zero time: the run treated 0 as blank and used the tab month average. Ask the "
+                 "tab owner to fill in the right target (or leave it blank).")
+    if r.get("metas_estacoes") is not None and not modo_targets():   # no modo novo toda estação tem tempo
         from .calculo.variacao import estacoes_sem_meta
         sem = estacoes_sem_meta(bwt, r["metas_estacoes"])
-        textos = [f"{l.estacao} · {l.aba} · {_rotulo(l.mes)} · " + f"{l.pedidos_dia:,.0f} pedidos/dia".replace(",", ".")
+        textos = [f"{l.estacao} · {l.aba} · {_rotulo(l.mes)} · {l.pedidos_dia:,.0f} orders/day"
                   for l in sem.itertuples()]
-        rel.conferir(f, "metas", "estação sem meta própria (usa a média do mês da aba)", textos, AVISO,
-                     "A Rodagem usa a média da aba para essas estações; SOC usa a média × curva de SOC novo "
-                     "([soc_novo] em premissas.toml: 1,4× nos 4 primeiros meses). Pedir a meta ao dono da aba. "
-                     "Lista completa: aba Variação - responsáveis, coluna "
-                     "'De onde vem o número' (filtro 'sem meta própria').")
+        rel.conferir(f, "targets", "station with no own target (uses the tab month average)", textos, AVISO,
+                     "The run uses the tab average for these stations; a SOC uses the average × new SOC curve "
+                     "([soc_novo] in premissas.toml: 1.4× in the first 4 months). Ask the tab owner for the target.")
     return rel
 
 
@@ -289,7 +337,7 @@ def _metas_zero(metas, bwt):
             for code in valor.index[_num(valor) == 0]:
                 if (mes, code) in pedidos.index:
                     achados.append((pedidos[(mes, code)], f"{code} · {aba} · {_rotulo(mes)} · "
-                                    + f"{pedidos[(mes, code)]:,.0f} pedidos/dia".replace(",", ".")))
+                                    + f"{pedidos[(mes, code)]:,.0f} orders/day"))
     return [texto for _, texto in sorted(achados, reverse=True)]
 
 
@@ -306,5 +354,5 @@ def _aba_2_0_nao_fecha(meta_2_0, meses, tol_h=0.02):
         if de_lt != mes or de_share != mes or pd.isna(total):
             continue   # mês sem a abertura: a meta By Step usa o último mês com valor (fonte na raw_meta_by_step)
         if abs(lt * share - total) > tol_h:
-            achados.append(f"{_rotulo(mes)}: {total:.2f}h × {lt:.2f}h × {share:.0%}".replace(".", ","))
+            achados.append(f"{_rotulo(mes)}: {total:.2f}h × {lt:.2f}h × {share:.0%}")
     return achados

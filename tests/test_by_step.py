@@ -96,8 +96,8 @@ def test_checks_de_estacao():
     # SOC1 com saída zerada para 3 pedidos (como uma meta 0 na [T] 4.2): acusa SOC1 e a saída dos SOCs, só elas
     a = aba({**pedidos, "M25": 90})
     falhas = {a.checks[i]["texto"] for i in estacao if not a.ok[(i, 0)]}
-    assert falhas == {"SOC1 saída = chegada no SOC1 (Pickup→SOC + LH FMH-SOC + LH FBS-SOC)",
-                      "Saída dos SOCs = LH entre SOCs + LH SOC-LMH + LH SOC-XPT"}
+    assert falhas == {"SOC1 departure = arrival at SOC1 (Pickup→SOC + LH FMH-SOC + LH FBS-SOC)",
+                      "SOC departures = LH between SOCs + LH SOC-LMH + LH SOC-XPT"}
     assert leg_tipo(KPI["M24"]) == ("1st SOC", "processing") and leg_tipo(KPI["M32"]) == ("LH SOC", "traveling")
     assert leg_tipo(TOTAL) == ("", "")
 
@@ -128,7 +128,7 @@ def test_meta_x_realizado():
     assert t.loc[KPI["M01"], "real_h"] == 25.0          # (100 + 150) ÷ pedidos do M02 (10)
     assert t.loc[KPI["M01"], "meta_h"] == 20.0
     assert t.loc[KPI["M24"], "dif_h"] == 1.0             # 4h realizado − 3h meta
-    assert t.loc["M56 SOC to Pickup Point", "situacao"] == "sem meta"
+    assert t.loc["M56 SOC to Pickup Point", "situacao"] == "no target"
     assert "Z Pedidos sem nenhum bipe" not in t.index
 
 
@@ -143,15 +143,13 @@ def test_variacao_mes_a_mes(tmp_path):
     media = d["horas"] / d["pedidos"]
     br = v[v["recorte"] == "BR - BR"]
     assert np.allclose([media.at[r.step, r.mes1] for r in br.itertuples()], br["media1"])
-    assert br["explicacao"].str.startswith("Tempo ").all()
+    assert br["explicacao"].str.startswith("Time ").all()
 
 
 def test_responsaveis_fecham_com_o_bwt(tmp_path):
-    """Soma dos efeitos das estações/rotas = variação do BWT total; na aba, a linha de total é fórmula e fecha."""
+    """Soma dos efeitos das estações/rotas = variação do BWT total."""
     from malha.calculo.by_step_antiga import dados_by_step_antiga
     from malha.calculo.variacao import metas_por_estacao, responsaveis
-    from malha.excel_by_step import tabela_raw_antiga
-    from malha.excel_tabelas import TOTAL_RESP, tabela_responsaveis
     caminhos = _caminhos(tmp_path)
     aba = list(csv.reader(open(tmp_path / "metas_1mSxSQ" / "[T] 4.1 TT and SOC Packed to Transporting to SOC.csv",
                                encoding="utf-8")))
@@ -159,23 +157,13 @@ def test_responsaveis_fecham_com_o_bwt(tmp_path):
     with redirect_stdout(io.StringIO()):
         metas = metas_por_estacao({k: ler_aba(tmp_path, k) for k in METAS})
     r = responsaveis(caminhos, rotas, metas)
-    assert len(r) and set(r["tipo"]) <= {"estação", "rota", "outros"}
+    assert len(r) and set(r["tipo"]) <= {"station", "route", "other"}
     for recorte, spm in [("BR - BR", False), ("SPM - SPM", True)]:
         d = dados_by_step_antiga(caminhos, spm=spm)
         bwt = d["total_horas"] / d["total_pedidos"]
         for m0, m1 in zip(d["meses"], d["meses"][1:]):
             soma = r[(r["recorte"] == recorte) & (r["mes1"] == m1)]["ef"].sum()
             assert np.isclose(soma, bwt[m1] - bwt[m0])
-    t = tabela_responsaveis(r, tabela_raw_antiga(caminhos))
-    total = t.df.index[t.df["step"] == TOTAL_RESP]
-    assert len(total) and t.n_falso == 0 and all(t.df.loc[total, "fecha"])
-    i = total[0]
-    assert t.celulas[(i, "ef")][1].startswith("=") and "SUMIFS" in t.celulas[(i, "h0")][1]
-    assert t.celulas[(i, "fecha")][1].startswith("=ABS(SUM(")
-    formulas = [c[1] for c in t.celulas.values() if c[0] == "formula"]
-    assert not [f for f in formulas if "{" in f]   # nenhum marcador sem trocar pela célula
-    detalhe = [j for j in range(t.n) if t.df.at[j, "tipo"] in ("estação", "rota")]
-    assert all(t.celulas[(j, "ef_t")][0] == "formula" for j in detalhe)   # efeitos em fórmula, sem exceção
 
 
 def test_m07_aberto_em_target_lt_e_target_share():

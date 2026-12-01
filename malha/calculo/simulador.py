@@ -33,11 +33,11 @@ def _coluna_por_nome(g, cab):
 def _observacao(nome, wip, imp_b):
     obs = []
     if "feriad" in _limpo(nome):
-        obs.append("Não é iniciativa: efeito dos feriados.")
+        obs.append("Not an initiative: holiday effect.")
     if wip:
-        obs.append("Em parte marcada como WIP na planilha.")
+        obs.append("Partly marked as WIP in the source sheet.")
     if not imp_b:
-        obs.append("Impacto só no primeiro mês de meta.")
+        obs.append("Impact only in the first target month.")
     return " ".join(obs)
 
 
